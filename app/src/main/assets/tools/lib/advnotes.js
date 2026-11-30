@@ -111,6 +111,66 @@
       if (p && p.onProgress) p.onProgress(text);
     }
   };
+  // Android WebView opens <select> as a full-screen system dialog that doesn't fit the tool panel.
+  // Tools get a small in-page menu instead. The <select> stays the source of truth (its value and
+  // input/change events), so tool code works unchanged.
+  function selectMenus() {
+    var menu = null;
+    function close() { if (menu) { menu.parentNode && menu.parentNode.removeChild(menu); menu = null; } }
+    function open(sel) {
+      close();
+      var r = sel.getBoundingClientRect();
+      menu = document.createElement('div');
+      menu.setAttribute('role', 'listbox');
+      menu.className = 'an-select-menu';
+      menu.style.cssText = 'position:fixed;z-index:2147483647;overflow-y:auto;padding:6px 0;border-radius:14px;box-sizing:border-box;' +
+        'background:var(--an-surfaceContainer,#F3EDF7);color:var(--an-onSurface,#1C1B1F);box-shadow:0 6px 20px rgba(0,0,0,.28);' +
+        'font:15px/1.3 Roboto,system-ui,sans-serif;max-width:calc(100vw - 16px);min-width:' + Math.max(r.width, 140) + 'px';
+      var picked = null;
+      for (var i = 0; i < sel.options.length; i++) (function (o, i) {
+        if (o.hidden) return;
+        var it = document.createElement('div');
+        it.setAttribute('role', 'option');
+        it.textContent = o.label || o.text;
+        var on = i === sel.selectedIndex;
+        it.style.cssText = 'padding:12px 18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;' +
+          (o.disabled ? 'opacity:.4;' : '') +
+          (on ? 'background:var(--an-secondaryContainer,#E8DEF8);color:var(--an-onSecondaryContainer,#1D192B);font-weight:600;' : '');
+        if (on) picked = it;
+        if (!o.disabled) it.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var changed = sel.selectedIndex !== i;
+          sel.selectedIndex = i;
+          close();
+          if (changed) {
+            sel.dispatchEvent(new Event('input', { bubbles: true }));
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+        menu.appendChild(it);
+      })(sel.options[i], i);
+      document.body.appendChild(menu);
+      var vh = window.innerHeight, vw = window.innerWidth;
+      var below = vh - r.bottom - 12, above = r.top - 12, h = menu.scrollHeight;
+      var down = below >= Math.min(h, 260) || below >= above;
+      var maxH = Math.max(120, down ? below : above);
+      menu.style.maxHeight = maxH + 'px';
+      menu.style.top = (down ? r.bottom + 4 : Math.max(8, r.top - 4 - Math.min(h, maxH))) + 'px';
+      menu.style.left = Math.max(8, Math.min(r.left, vw - menu.offsetWidth - 8)) + 'px';
+      if (picked) menu.scrollTop = Math.max(0, picked.offsetTop - menu.clientHeight / 2 + picked.offsetHeight / 2);
+    }
+    // A tap on a select fires pointerdown, then mousedown, whose default action opens the system popup.
+    document.addEventListener('pointerdown', function (e) { if (menu && !menu.contains(e.target)) close(); }, true);
+    document.addEventListener('mousedown', function (e) {
+      var sel = e.target && e.target.closest ? e.target.closest('select') : null;
+      if (!sel || sel.multiple || sel.size > 1 || sel.disabled || sel.hasAttribute('data-native')) return;
+      e.preventDefault();
+      open(sel);
+    }, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); }, true);
+    window.addEventListener('resize', close);
+    document.addEventListener('scroll', function (e) { if (menu && !menu.contains(e.target)) close(); }, true);
+  }
   // May run at document start, before <html> exists.
   function ready() {
     var root = document.documentElement;
@@ -137,6 +197,7 @@
       };
       if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
     }
+    selectMenus();
     window.dispatchEvent(new Event('advnotesready'));
   }
   if (document.documentElement) ready();
