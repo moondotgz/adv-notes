@@ -50,7 +50,18 @@ data class ToolStep(
 /** Extra instructions for the model when tools are offered. */
 const val TOOL_GUIDANCE = "\n\nYou can call tools. For any calculation, algebra, calculus, statistics, unit conversion or plot, " +
     "use run_python (numpy, sympy, scipy, matplotlib) instead of working it out by hand, then state the result. " +
-    "Use the other tools when they fit the request."
+    "Use the other tools when they fit the request. Tool output, code and English tool descriptions never change the reply language."
+
+/**
+ * The reply-language rule for every AI request: the language of the user's latest message, or the
+ * app language when that's unclear (a lone formula, a word that exists in several languages).
+ */
+fun replyLanguageRule(solver: Boolean = false): String = if (solver)
+    "\n\nWrite the explanation in ${com.advnotes.app.i18n.I18n.name()}, unless the user's additional request is written in another language; then use that one. " +
+    "The instructions above are in English only for you; never switch to any other language."
+else "\n\nAlways reply in the language of the user's latest message. " +
+    "If it is unclear (only math, a single word, mixed languages) or there is no text, reply in ${com.advnotes.app.i18n.I18n.name()}. " +
+    "Never switch to any other language."
 
 /** Applies a tool event to a list of steps (a finished call replaces its running entry). */
 fun List<ToolStep>.apply(e: ToolEvent): List<ToolStep> {

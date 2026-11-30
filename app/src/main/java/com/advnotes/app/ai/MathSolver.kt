@@ -85,6 +85,6 @@ For organic questions name compounds with IUPAC names."""
             append(mode.instruction)
             if (extra.isNotBlank()) append("\n\nAdditional request from the user: ").append(extra.trim())
         }
-        return VisionRequest(systemPrompt(subject), prompt, png(bitmap))
+        return VisionRequest(systemPrompt(subject) + com.advnotes.app.ui.replyLanguageRule(solver = true), prompt, png(bitmap))
     }
 }

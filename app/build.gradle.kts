@@ -16,8 +16,8 @@ android {
         applicationId = "com.advnotes.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.9.1"
+        versionCode = 36
+        versionName = "1.9.2"
         buildConfigField("boolean", "HAS_LLAMA", buildLlama.toString())
 
         // -PwithX86 adds x86_64 so debug builds run in Waydroid / emulators; releases stay arm64-only.

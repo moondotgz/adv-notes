@@ -92,7 +92,7 @@ object AiChatTool : NotebookTool {
 Help with anything the student asks: explanations, summaries, essays and writing feedback, languages and translation,
 quizzes and flashcards, planning, coding. If an image is attached it is part of their notebook (handwriting or a printed page).
 Answer in plain text without Markdown headings, tables or LaTeX; use "•" for lists and Unicode for math (x², √, π, →).
-Be concise unless asked for detail. Answer in the language the student writes in."""
+Be concise unless asked for detail."""
 
     @Serializable
     data class Msg(val user: Boolean, val text: String, val attached: String? = null, val steps: List<com.advnotes.app.ui.ToolStep> = emptyList())
@@ -171,7 +171,7 @@ Be concise unless asked for detail. Answer in the language the student writes in
                         ChatMessage(m.user, m.text, if (i == msgs.size - 1) images else emptyList())
                     }
                     val tools = com.advnotes.app.mcp.McpHub.aiTools()
-                    val req = VisionRequest(if (tools.isEmpty()) SYSTEM else SYSTEM + com.advnotes.app.ui.TOOL_GUIDANCE, history, tools,
+                    val req = VisionRequest((if (tools.isEmpty()) SYSTEM else SYSTEM + com.advnotes.app.ui.TOOL_GUIDANCE) + com.advnotes.app.ui.replyLanguageRule(), history, tools,
                         onTool = { e -> liveSteps = liveSteps.apply(e) })
                     val answer = host.ai().complete(req) { streaming = it }
                     save(current.copy(messages = current.messages + Msg(false, answer.trim(), steps = liveSteps), updated = System.currentTimeMillis()))
