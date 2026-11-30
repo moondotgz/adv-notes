@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -80,9 +81,28 @@ object PythonRuntime {
     fun clearDownloads() { restart(); File(app.filesDir, "pyodide").deleteRecursively() }
 
     /** Starts the interpreter if needed and waits until it's ready (first time: downloads the core). */
+    private fun fail(d: CompletableDeferred<String>, msg: String) {
+        if (d.isCompleted) return
+        _status.value = Status.Failed(msg); DevLog.add("python", "failed: $msg"); d.completeExceptionally(IllegalStateException(msg))
+        main.post { web?.destroy(); web = null; if (ready === d) ready = null }
+    }
+
+    @Volatile private var lastProgress = 0L
+
     suspend fun start(): String {
         val d = withContext(Dispatchers.Main) {
             ready ?: CompletableDeferred<String>().also { ready = it; createWebView(it) }
+        }
+        // Fail if nothing happens for 90 s (each downloaded file or progress message counts as progress).
+        lastProgress = System.currentTimeMillis()
+        kotlinx.coroutines.coroutineScope {
+            val watch = launch {
+                while (!d.isCompleted) {
+                    kotlinx.coroutines.delay(5_000)
+                    if (System.currentTimeMillis() - lastProgress > 90_000) fail(d, "Python didn't start (no progress for 90 s). Check the connection; the first start downloads about 15 MB.")
+                }
+            }
+            d.invokeOnCompletion { watch.cancel() }
         }
         return withTimeoutOrNull(10 * 60_000L) { d.await() }
             ?: run { restart(); throw IllegalStateException("Python took too long to start (check the connection the first time).") }
@@ -131,7 +151,8 @@ object PythonRuntime {
         _status.value = Status.Starting("Starting Python…")
         DevLog.add("python", "starting Pyodide $VERSION")
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/python/", WebViewAssetLoader.AssetsPathHandler(app))
+            // AssetsPathHandler serves the path *after* the prefix from the assets root: /assets/python/host.html → assets/python/host.html
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(app))
             .addPathHandler("/pyodide/", PyodideFiles())
             .build()
         web = WebView(app).apply {
@@ -142,14 +163,30 @@ object PythonRuntime {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     loader.shouldInterceptRequest(request.url)
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                    DevLog.add("python", "load error ${error.errorCode} ${error.description} for ${request.url}")
+                    if (request.isForMainFrame) fail(readyD, "Couldn't load the Python page (${error.description}).")
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
+                    DevLog.add("python", "HTTP ${resp.statusCode} for ${request.url}")
+                    if (request.isForMainFrame) fail(readyD, "Couldn't load the Python page (HTTP ${resp.statusCode}).")
+                }
+            }
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                    DevLog.add("python", "js ${m.messageLevel().name.lowercase()}: ${m.message()}")
+                    return true
+                }
             }
             addJavascriptInterface(object {
-                @JavascriptInterface fun progress(m: String) { _status.value = Status.Starting(m); DevLog.add("python", m) }
+                @JavascriptInterface fun progress(m: String) { lastProgress = System.currentTimeMillis(); _status.value = Status.Starting(m); DevLog.add("python", m) }
                 @JavascriptInterface fun ready(v: String) { _status.value = Status.Ready(v); DevLog.add("python", "ready (Python $v)"); readyD.complete(v) }
                 @JavascriptInterface fun failed(m: String) { _status.value = Status.Failed(m); DevLog.add("python", "failed: $m"); readyD.completeExceptionally(IllegalStateException(m)) }
                 @JavascriptInterface fun result(id: Int, json: String) { pending[id]?.complete(json) }
             }, "PyHost")
-            loadUrl("$ORIGIN/python/host.html")
+            loadUrl("$ORIGIN/assets/python/host.html")
         }
     }
 
@@ -168,6 +205,7 @@ object PythonRuntime {
                         r.body!!.byteStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
                     }
                     tmp.renameTo(f)
+                    lastProgress = System.currentTimeMillis()
                     DevLog.add("python", "downloaded $path (${f.length() / 1024} KB)")
                 } catch (e: Exception) {
                     tmp.delete(); DevLog.add("python", "download $path failed: ${e.message}"); return null
