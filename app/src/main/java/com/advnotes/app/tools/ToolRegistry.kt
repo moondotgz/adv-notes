@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Map
@@ -137,6 +138,7 @@ class ToolRegistry(private val context: Context, private val builtins: List<Note
             "functions", "math", "graph" -> Icons.Default.Functions
             "translate", "language" -> Icons.Default.Translate
             "timer", "clock" -> Icons.Default.Timer
+            "calendar", "schedule", "timetable", "event" -> Icons.Default.CalendarMonth
             "map" -> Icons.Default.Map
             else -> Icons.Default.Extension
         }
