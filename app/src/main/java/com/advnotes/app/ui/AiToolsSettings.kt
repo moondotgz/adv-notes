@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -249,7 +251,10 @@ private fun DevScaffold(title: String, onBack: () -> Unit, actions: @Composable 
     Scaffold(topBar = {
         TopAppBar(title = { Text(title) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
             actions = { actions() })
-    }) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { content() } }
+    }) { pad ->
+        // Edge-to-edge: make room for the keyboard ourselves, so the console's input stays above it.
+        Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) { content() }
+    }
 }
 
 /** Everything the app logged: AI requests, tool calls, MCP traffic, Python, web tools and the on-device model. */

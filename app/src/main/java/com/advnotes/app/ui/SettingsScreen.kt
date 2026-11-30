@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -134,6 +136,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
         Column(
             Modifier
                 .padding(pad)
+                .consumeWindowInsets(pad)
+                .imePadding()   // API key and model fields stay above the keyboard
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .wrapContentWidth(Alignment.CenterHorizontally)
