@@ -117,6 +117,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         refreshUndoFlags()
     }
 
+    /** Adds a link chip to the current page. */
+    fun addLink(l: com.advnotes.app.model.PageLink) { val p = currentPage ?: return; commit(p.copy(links = p.links + l)) }
+    fun removeLink(id: String) { val p = currentPage ?: return; commit(p.copy(links = p.links.filter { it.id != id })) }
+
     fun undo() {
         val cur = currentPage ?: return
         val prev = undo[cur.id]?.removeLastOrNull() ?: return
@@ -141,6 +145,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun blankLike(like: Page?) = Page(paper = like?.paper)
 
     fun addPage() = insertPage(before = false)
+
+    /** Inserts a page after the current one with text boxes at the given heights (e.g. a practice test) and shows it. */
+    fun insertPageWithTexts(texts: List<Pair<Float, String>>) {
+        _ui.update { s ->
+            val nb = s.notebook ?: return@update s
+            if (nb.lockPages) return@update s
+            val at = s.pageIndex + 1
+            val like = nb.pages.getOrNull(s.pageIndex)
+            val maxY = texts.maxOfOrNull { it.first } ?: 0f
+            val page = blankLike(like).let { p ->
+                p.copy(height = maxOf(p.height, maxY + 200f), texts = texts.map { (y, t) ->
+                    TextBox(x = 12f * MM, y = y, width = PAGE_WIDTH - 24f * MM, text = t, size = 20f, color = _tool.value.penColor)
+                })
+            }
+            val pages = nb.pages.toMutableList().apply { add(at, page) }
+            s.copy(notebook = nb.copy(pages = pages), pageIndex = at)
+        }
+        scheduleSave(); refreshUndoFlags()
+    }
 
     /** Inserts a blank page before or after the current one and shows it. */
     fun insertPage(before: Boolean) {
@@ -469,6 +492,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             saveNow()
             if (a.settings.state.value.autoSync) SyncWorker.syncSoon(a)
+            com.advnotes.app.search.SearchIndex.indexSoon(a)
         }
     }
 

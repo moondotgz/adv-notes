@@ -90,6 +90,14 @@ data class AppSettings(
     val pdfPaper: String = "NARROW_GRID",
     /** Import PDFs without allowing new pages to be added. */
     val pdfLockPages: Boolean = false,
+    /** On opening the app during a lesson (Timetable tool), offer that subject's notebook. */
+    val lessonPrompt: Boolean = true,
+    /** Notify the evening before exams and homework from the Timetable tool. */
+    val examReminders: Boolean = true,
+    /** Check handwritten math steps as you write (AI + Python), marking each line ✓ or ✗. */
+    val mathCheck: Boolean = false,
+    /** Let the AI read pages so handwriting can be searched. */
+    val searchIndex: Boolean = false,
 )
 
 /**
@@ -153,6 +161,10 @@ class SettingsStore(context: Context) {
         developerMode = prefs.getBoolean("developerMode", false),
         pdfPaper = prefs.getString("pdfPaper", null) ?: "NARROW_GRID",
         pdfLockPages = prefs.getBoolean("pdfLockPages", false),
+        lessonPrompt = prefs.getBoolean("lessonPrompt", true),
+        examReminders = prefs.getBoolean("examReminders", true),
+        mathCheck = prefs.getBoolean("mathCheck", false),
+        searchIndex = prefs.getBoolean("searchIndex", false),
     )
 
     fun update(block: (AppSettings) -> AppSettings) {
@@ -182,6 +194,10 @@ class SettingsStore(context: Context) {
             .putBoolean("developerMode", s.developerMode)
             .putString("pdfPaper", s.pdfPaper)
             .putBoolean("pdfLockPages", s.pdfLockPages)
+            .putBoolean("lessonPrompt", s.lessonPrompt)
+            .putBoolean("examReminders", s.examReminders)
+            .putBoolean("mathCheck", s.mathCheck)
+            .putBoolean("searchIndex", s.searchIndex)
             .apply()
         _state.value = s
     }

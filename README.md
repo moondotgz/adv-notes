@@ -79,6 +79,21 @@ Each provider has a ↻ button that loads its model list, plus a *Test connectio
 **Google Drive sync.** Notebooks sync two-way with an "Adv Notes" folder in your Drive, using the narrow `drive.file` scope. Sync runs automatically every hour and after you close a notebook. If a notebook was edited on two devices, you get a "(conflict copy)" instead of losing edits. Local deletions propagate.
 
 
+## Study features (2.0)
+
+- **Timetable everywhere.** The Timetable tool from the store (lesson times, subjects, rooms, exams and homework) also drives the app:
+  - opening the app during a lesson offers that subject's notebook: continue, or start a page titled with the subject and date;
+  - a notification the evening before and the morning of exams and homework;
+  - a home-screen **widget** with the current lesson, a live countdown to the bell, when you're free and the next exam.
+- **Homework from handwriting.** Lasso a note like "hw: ex. 4–7 p. 52" → *Add to timetable*: the AI reads it and files it for the next lesson of that subject (or the date you wrote).
+- **Practice tests** (tool): the AI writes a test from this page, the last pages or the notebook, aimed at your next exam. It goes on a new page, you answer by hand, and *Mark my answers* grades the page against its answer key.
+- **Search handwriting.** The library search finds typed text in all pages and, with *Search handwriting* on, handwriting and imported PDFs: the AI reads each page once (and again only when it changes).
+- **Check math as I write** (off by default): when you pause, the lines of working around your last stroke are checked step by step (the AI with Python/sympy), and faint ✓ / ✗ appear next to them.
+- **Sketch → graph.** Lasso a hand-drawn graph with its function → *Make a graph*: the AI reads it, Python plots it with matplotlib, and the picture is placed next to your sketch.
+- **Linked pages.** Lasso something → *Link to page…* puts a 🔗 chip that opens another page (in any notebook); the 🔗 button in the top bar lists links on the page and the pages that link to it.
+
+All of these can be turned off in *Settings → Study* (or by turning off AI features).
+
 ## AI tools (MCP and Python)
 
 The solver and the AI chat can call tools instead of working things out by hand (OpenAI-compatible, Anthropic, ChatGPT and Claude sign-ins):

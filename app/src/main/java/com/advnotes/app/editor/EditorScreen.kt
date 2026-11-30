@@ -60,6 +60,9 @@ import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
@@ -164,7 +167,7 @@ private data class HwRequest(val strokes: List<com.advnotes.app.model.Stroke>, v
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit) {
+fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit, onOpenNotebook: (String) -> Unit = {}) {
     val vm: EditorViewModel = viewModel()
     val app = AdvNotesApp.instance
     LaunchedEffect(notebookId) { vm.open(notebookId) }
@@ -183,6 +186,43 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
     var aiImage by remember { mutableStateOf<Bitmap?>(null) }
     var aiBounds by remember { mutableStateOf<RectF?>(null) }
     var hwRequest by remember { mutableStateOf<HwRequest?>(null) }
+    var homeworkImg by remember { mutableStateOf<Bitmap?>(null) }
+    // Math checking: verdicts per line of handwriting (see MathCheck), and blocks already sent.
+    val mathVerdicts = remember { androidx.compose.runtime.mutableStateMapOf<String, MathCheck.Verdict>() }
+    val mathChecked = remember { HashSet<String>() }
+    val checkPage = ui.notebook?.pages?.getOrNull(ui.pageIndex)
+    LaunchedEffect(checkPage?.strokes, settings.mathCheck, settings.aiEnabled) {
+        val book = ui.notebook ?: return@LaunchedEffect
+        val p = checkPage ?: return@LaunchedEffect
+        if (!settings.mathCheck || !settings.aiEnabled) return@LaunchedEffect
+        val latest = p.strokes.lastOrNull { it.kind == com.advnotes.app.model.InkKind.PEN } ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(2200)   // a pause in writing
+        val block = MathCheck.block(MathCheck.lines(p), latest)
+        if (block.isEmpty() || (block.size == 1 && block[0].strokes.size < 3)) return@LaunchedEffect
+        val key = block.joinToString("|") { it.key }
+        if (!mathChecked.add(key)) return@LaunchedEffect
+        try {
+            val v = MathCheck.check(book, p, block)
+            block.zip(v).forEach { (l, x) -> mathVerdicts[l.key] = x }
+        } catch (e: kotlinx.coroutines.CancellationException) { mathChecked.remove(key); throw e } catch (e: Exception) {
+            mathChecked.remove(key)
+            com.advnotes.app.ai.DevLog.add("mathcheck", "failed: ${e.message}")
+        }
+    }
+    var graphReq by remember { mutableStateOf<Pair<Bitmap, RectF>?>(null) }
+    var linkAt by remember { mutableStateOf<RectF?>(null) }
+    /** Opens a page: in this notebook by switching page, in another by opening that notebook on it. */
+    fun goToPage(nbId: String, pageId: String) {
+        val book = vm.ui.value.notebook ?: return
+        if (nbId == book.id) {
+            val i = book.pages.indexOfFirst { it.id == pageId }
+            if (i >= 0) vm.goTo(i) else Toast.makeText(ctx, tr("That page was deleted."), Toast.LENGTH_SHORT).show()
+        } else {
+            ctx.getSharedPreferences("last_page", android.content.Context.MODE_PRIVATE).edit().putString(nbId, pageId).apply()
+            vm.onLeave()
+            onOpenNotebook(nbId)
+        }
+    }
     val panel by vm.panel.collectAsState()
     val tools by app.tools.tools.collectAsState()
     var panelFraction by remember { mutableStateOf(0.38f) }
@@ -198,7 +238,10 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                 override val context get() = ctx
                 override val toolId = t.id
                 override val notebookTitle get() = vm.ui.value.notebook?.title.orEmpty()
-                override val storage = ToolStorage(ctx, t.id)
+                override val notebook get() = vm.ui.value.notebook
+                override val pageIndex get() = vm.ui.value.pageIndex
+                override fun addPageWithTexts(texts: List<Pair<Float, String>>) = vm.insertPageWithTexts(texts)
+                override val storage = ToolStorage.of(ctx, t.id)
                 override fun insertText(text: String) {
                     val v = canvas ?: return
                     val sel = v.selectionBoundsPage()
@@ -333,6 +376,8 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next page"))
                     }
                     if (nav == "ARROWS" && nb?.lockPages != true) IconButton(onClick = vm::addPage) { Icon(Icons.AutoMirrored.Filled.NoteAdd, tr("Add page")) }
+                    val linkPage = nb?.pages?.getOrNull(ui.pageIndex)
+                    if (nb != null && linkPage != null) LinksButton(linkPage, nb, onGo = { n, p -> goToPage(n, p) }, onRemove = { vm.removeLink(it.id) })
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, tr("More")) }
                         DropdownMenu(menu, { menu = false }) {
@@ -349,6 +394,11 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                             }
                             DropdownMenuItem(text = { Text(tr("Insert pages from file…")) }, onClick = { menu = false; insertLauncher.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text(tr("Fit page to screen")) }, onClick = { menu = false; canvas?.fitPage() })
+                            if (settings.aiEnabled) DropdownMenuItem(
+                                text = { Text(tr("Check math as I write")) },
+                                trailingIcon = { androidx.compose.material3.Checkbox(settings.mathCheck, null) },
+                                onClick = { menu = false; app.settings.update { it.copy(mathCheck = !it.mathCheck) } },
+                            )
                             DropdownMenuItem(text = { Text(tr("Export PDF")) }, onClick = {
                                 menu = false
                                 scope.launch {
@@ -451,6 +501,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                                             Toast.makeText(c, tr("Pen detected – fingers now scroll and zoom"), Toast.LENGTH_SHORT).show()
                                         }
                                     }
+                                    override fun onLinkTap(link: com.advnotes.app.model.PageLink) = goToPage(link.notebookId, link.pageId)
                                     override fun onSwipePage(dir: Int) {
                                         lastSwipe = dir
                                         vm.swipe(dir, if (app.settings.state.value.pageNav == "TWO_PAGE") 2 else 1)
@@ -480,6 +531,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                                 v.paperStyle = nb.paper
                                 v.paperColor = nb.paperColor
                                 v.page = slotPage
+                                v.mathMarks = if (settings.mathCheck && settings.aiEnabled && mathVerdicts.isNotEmpty()) MathCheck.marks(slotPage, mathVerdicts) else emptyList()
                                 if (pageChanged) {
                                     v.tag = slotPage.id; v.clearSelection()
                                     if (nav == "VERTICAL" && lastSwipe < 0) v.scrollToBottom() else v.scrollToTop()
@@ -513,7 +565,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                     if (slot == activeSlot) selInfo?.let { s ->
                         val density = LocalDensity.current
                         val barH = with(density) { 52.dp.toPx() }
-                        val barW = with(density) { (if (s.count > 0) 400 else 220).dp.toPx() }
+                        val barW = with(density) { (if (s.count > 0) 448 else 268).dp.toPx() }
                         val y = if (s.top - barH - 12 > 0) s.top - barH - 12 else s.bottom + 12
                         val x = (s.left).coerceIn(8f, (boxW - barW - 8).coerceAtLeast(8f))
                         SelectionBar(
@@ -535,6 +587,17 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
                                 aiImage = v.selectionBitmap()
                                 aiBounds = v.selectionBoundsPage()
                             },
+                            onHomework = if (!settings.aiEnabled) null else fun() {
+                                homeworkImg = canvas?.selectionBitmap() ?: return
+                            },
+                            onGraph = if (!settings.aiEnabled) null else fun() {
+                                val v = canvas ?: return
+                                val img = v.selectionBitmap() ?: return
+                                val sel = v.selectionBoundsPage() ?: return
+                                val page = vm.currentPage ?: return
+                                graphReq = img to graphPlacement(sel, RectF(0f, 0f, com.advnotes.app.model.PAGE_WIDTH, page.height))
+                            },
+                            onLink = { linkAt = canvas?.selectionBoundsPage() },
                             onDuplicate = { canvas?.duplicateSelection() },
                             onColor = { canvas?.recolorSelection(it) },
                             onDelete = { canvas?.deleteSelection() },
@@ -670,6 +733,20 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit)
     }
 
 
+    linkAt?.let { at ->
+        val book = ui.notebook
+        if (book != null) LinkPickerDialog(book, onPick = { t ->
+            vm.addLink(com.advnotes.app.model.PageLink(x = (at.right + 6f).coerceAtMost(com.advnotes.app.model.PAGE_WIDTH - 120f), y = at.top,
+                notebookId = t.notebookId, pageId = t.pageId, label = if (t.notebookId == book.id) t.title else t.notebookTitle + " · " + t.title))
+            canvas?.clearSelection(); linkAt = null
+        }, onDismiss = { linkAt = null })
+    }
+    homeworkImg?.let { img ->
+        HomeworkDialog(img, ui.notebook?.title.orEmpty()) { homeworkImg = null; canvas?.clearSelection() }
+    }
+    graphReq?.let { (img, rect) ->
+        GraphDialog(img, onResult = { bmp -> vm.insertImage(rect, { id -> if (id != null) canvas?.pendingSelectImage = id }) { bmp } }) { graphReq = null }
+    }
     hwRequest?.let { req ->
         HandwritingSheet(
             req = req,
@@ -903,6 +980,10 @@ private fun SelectionBar(
     /** null hides Solve (AI features off). */
     onSolve: (() -> Unit)?,
     onToText: () -> Unit,
+    /** AI actions (null while AI is off): homework → Timetable, sketch → graph. */
+    onHomework: (() -> Unit)?,
+    onGraph: (() -> Unit)?,
+    onLink: () -> Unit,
     onDuplicate: () -> Unit,
     onColor: (Int) -> Unit,
     onDelete: () -> Unit,
@@ -927,6 +1008,21 @@ private fun SelectionBar(
                 }
             }
             if (hasItems) IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, tr("Delete")) }
+            Box {
+                var more by remember { mutableStateOf(false) }
+                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, tr("More")) }
+                DropdownMenu(more, { more = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(tr("Link to page…")) }, leadingIcon = { Icon(Icons.Default.Link, null) },
+                        onClick = { more = false; onLink() })
+                    if (onHomework != null) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(tr("Add to timetable")) }, leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
+                        onClick = { more = false; onHomework() })
+                    if (onGraph != null) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(tr("Make a graph")) }, leadingIcon = { Icon(Icons.Default.ShowChart, null) },
+                        onClick = { more = false; onGraph() })
+                }
+            }
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, tr("Deselect")) }
         }
     }

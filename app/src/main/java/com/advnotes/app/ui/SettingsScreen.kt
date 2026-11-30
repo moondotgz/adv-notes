@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.School
 import com.advnotes.app.i18n.tr
 
 import android.graphics.Bitmap
@@ -210,6 +211,21 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
                     { k -> app.settings.update { it.copy(toolbarDock = k) } })
                 FieldLabel(tr("Tools panel on tablets"))
                 Segmented(listOf("LEFT" to tr("Left side"), "RIGHT" to tr("Right side")), s.panelSide, { k -> app.settings.update { it.copy(panelSide = k) } })
+            }
+
+            SettingsGroup(tr("Study"), Icons.Default.School) {
+                SwitchRow(tr("Suggest the lesson's notebook"), tr("When you open the app during a lesson in your Timetable, offer that subject's notebook or a new dated page."), s.lessonPrompt) { v ->
+                    app.settings.update { it.copy(lessonPrompt = v) }
+                }
+                SwitchRow(tr("Exam and homework reminders"), tr("A notification the evening before and the morning of anything in your Timetable. Add the Timetable widget to your home screen for a live countdown."), s.examReminders) { v ->
+                    app.settings.update { it.copy(examReminders = v) }
+                }
+                if (s.aiEnabled) {
+                    SwitchRow(tr("Check math as I write"), tr("When you pause, the AI reads the lines you just wrote and checks each step with Python. Faint ✓ and ✗ appear next to them. Uses your AI provider each time."), s.mathCheck) { v ->
+                        app.settings.update { it.copy(mathCheck = v) }
+                    }
+                    com.advnotes.app.search.StudySearchSettings()
+                }
             }
 
             SettingsGroup("AI", Icons.Default.AutoAwesome) {

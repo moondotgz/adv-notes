@@ -23,6 +23,9 @@ class AdvNotesApp : Application(), Configuration.Provider {
     val local by lazy { LocalLlama(this, settings) }
     val downloads by lazy { ModelDownloads(local) }
     val tools by lazy { com.advnotes.app.tools.ToolRegistry(this, com.advnotes.app.tools.BuiltinTools.all()) }
+    /** Client for the AI provider chosen in Settings (a no-op client while AI is off). */
+    fun ai(): com.advnotes.app.ai.AiClient =
+        com.advnotes.app.ai.AiClients.forProvider(settings.state.value.provider, settings, chatGpt, claudeCode, local)
     val importer by lazy { com.advnotes.app.importer.Importer(this, repo) }
 
     override fun onCreate() {
@@ -35,6 +38,10 @@ class AdvNotesApp : Application(), Configuration.Provider {
         settings = SettingsStore(this)
         drive = DriveSync(this, repo, settings)
         SyncWorker.schedule(this, settings.state.value.autoSync)
+        com.advnotes.app.timetable.Reminders.schedule(this)
+        com.advnotes.app.tools.ToolStorage.onAnyChange = { tool, _ ->
+            if (tool == com.advnotes.app.timetable.Timetable.TOOL_ID) com.advnotes.app.timetable.TimetableWidget.refresh(this)
+        }
     }
 
     override val workManagerConfiguration: Configuration

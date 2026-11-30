@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                                 notebookId = entry.arguments?.getString("id").orEmpty(),
                                 onBack = { nav.popBackStack() },
                                 onSettings = { nav.navigate("settings") },
+                                onOpenNotebook = { id -> nav.navigate("editor/$id") },
                             )
                         }
                         composable("trash") { com.advnotes.app.ui.TrashScreen(onBack = { nav.popBackStack() }) }

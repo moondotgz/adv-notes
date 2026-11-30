@@ -501,6 +501,57 @@ class UiSnapshots {
         app.settings.update { it.copy(developerMode = false) }
     }
 
+    /** 2.0 study features: lesson prompt, widget, practice test tool, links, Study settings. */
+    @Test fun studyFeatures() {
+        val app = AdvNotesApp.instance
+        val bells = (0..23).joinToString(",") { h -> "{\"s\":\"%02d:00\",\"e\":\"%02d:50\"}".format(h, h) }
+        val row = (0..23).joinToString(",") { h -> if (h % 2 == 0) "{\"sub\":\"Física\",\"room\":\"21\",\"teacher\":\"Nowak\"}" else "{\"sub\":\"Química\",\"room\":\"Lab 2\"}" }
+        val tt = com.advnotes.app.tools.ToolStorage.of(app, "timetable")
+        tt.set("tt", "{\"bells\":[$bells],\"days\":[1,2,3,4,5,6,7],\"grid\":{" + (1..7).joinToString(",") { "\"$it\":[$row]" } + "},\"first\":1}")
+        val tomorrow = java.time.LocalDate.now().plusDays(1)
+        tt.set("events", "[{\"id\":\"e1\",\"type\":\"exam\",\"sub\":\"Física\",\"date\":\"$tomorrow\",\"title\":\"Kinematics\"}]")
+        val target = com.advnotes.app.model.Page(texts = listOf(com.advnotes.app.model.TextBox(x = 60f, y = 60f, width = 800f, text = "Kinematics summary", size = 30f)))
+        val nb = runBlocking {
+            val other = app.repo.save(Notebook(title = "Química", pages = listOf(target)))
+            app.repo.save(Notebook(title = "Física", pages = listOf(com.advnotes.app.model.Page(
+                texts = listOf(com.advnotes.app.model.TextBox(x = 60f, y = 60f, width = 800f, text = "Velocity and acceleration", size = 30f)),
+                links = listOf(com.advnotes.app.model.PageLink(x = 600f, y = 140f, notebookId = other.id, pageId = target.id, label = "Química · Kinematics summary")),
+            ))))
+        }
+        // The prompt appears when the app comes to the front during a lesson.
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        snap("90_lesson_prompt")
+        click("Continue where I left off")
+        rule.waitForIdle()
+        snap("91_editor_with_link")
+        rule.onNodeWithContentDescriptionCompat("Tools")
+        click("Practice test")
+        snap("92_practice_test")
+
+        rule.runOnUiThread {
+            val (views, _) = com.advnotes.app.timetable.TimetableWidget.build(rule.activity, java.time.LocalDateTime.now())
+            val frame = android.widget.FrameLayout(rule.activity)
+            val v = views.apply(rule.activity, frame)
+            val w = (300 * rule.activity.resources.displayMetrics.density).toInt(); val h = (200 * rule.activity.resources.displayMetrics.density).toInt()
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, w, h)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bmp).also { it.drawColor(0xFF6B7FA8.toInt()); v.draw(it) }
+            File(out, "93_widget.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assert(nb.title == "Física")
+        // Storage instances live for the whole process: don't leave a timetable (and its prompt) for later tests.
+        tt.set("tt", null); tt.set("events", null)
+    }
+
+    @Test fun studySettings() {
+        rule.onNodeWithContentDescriptionCompat("Settings")
+        rule.onNodeWithText("Check math as I write").performScrollTo()
+        snap("94_settings_study")
+    }
+
     /** Regression: SHIFT legends pushed key labels out of the keys with big fonts. */
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h891dp-night-xxhdpi", fontScale = 1.3f)

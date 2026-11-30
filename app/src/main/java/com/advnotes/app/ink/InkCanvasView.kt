@@ -77,6 +77,8 @@ class InkCanvasView(context: Context) : View(context) {
         fun onSwipePage(dir: Int) {}
         /** Any touch began on this canvas. */
         fun onTouchStart() {}
+        /** A link chip was tapped. */
+        fun onLinkTap(link: com.advnotes.app.model.PageLink) {}
     }
 
     /** 0 = no page swiping, 1 = horizontal, 2 = vertical. */
@@ -98,6 +100,23 @@ class InkCanvasView(context: Context) : View(context) {
 
     var listener: Listener? = null
     val renderer = StrokeRenderer()
+
+    /** A faint ✓ / ✗ next to a line of handwritten math (math checking), in page units. Not part of the page. */
+    data class MathMark(val x: Float, val y: Float, val ok: Boolean, val note: String = "")
+    var mathMarks: List<MathMark> = emptyList()
+        set(value) { if (field != value) { field = value; invalidate() } }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 34f; isFakeBoldText = true }
+    private val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f }
+
+    // Link chips (page units), laid out while drawing and hit-tested on touch.
+    private val linkText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 17f; color = 0xFF1C4FD6.toInt() }
+    private val linkBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x221C7ED6 }
+    private var linkRects: List<Pair<RectF, com.advnotes.app.model.PageLink>> = emptyList()
+    private var linkGesture = false
+    private fun linkRect(l: com.advnotes.app.model.PageLink): RectF {
+        val label = "🔗 " + l.label.take(32)
+        return RectF(l.x, l.y, l.x + linkText.measureText(label) + 16f, l.y + 28f)
+    }
 
     var page: Page = Page()
         set(value) {
@@ -420,6 +439,28 @@ class InkCanvasView(context: Context) : View(context) {
             canvas.restore()
         }
 
+        linkRects = page.links.map { l ->
+            val r = linkRect(l)
+            canvas.drawRoundRect(r, 14f, 14f, linkBg)
+            canvas.drawText("🔗 " + l.label.take(32), r.left + 8f, r.bottom - 8f, linkText)
+            r to l
+        }
+        for (m in mathMarks) {
+            val c = if (m.ok) 0xFF2F9E44.toInt() else 0xFFE03131.toInt()
+            markPaint.color = c; markPaint.alpha = 150
+            canvas.drawText(if (m.ok) "✓" else "✗", m.x, m.y + 12f, markPaint)
+            if (!m.ok && m.note.isNotBlank()) {
+                notePaint.color = c; notePaint.alpha = 170
+                val room = PAGE_WIDTH - m.x - 34f
+                var t = m.note
+                if (room > 60f) {
+                    while (t.length > 3 && notePaint.measureText(t) > room) t = t.dropLast(2)
+                    if (t != m.note) t = t.trimEnd() + "…"
+                    canvas.drawText(t, m.x + 32f, m.y + 6f, notePaint)
+                }
+            }
+        }
+
         // live stroke
         when (mode) {
             Mode.DRAW -> if (pts.points > 0) renderer.draw(canvas, liveStroke(), live = true)
@@ -535,8 +576,15 @@ class InkCanvasView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (linkGesture && e.actionMasked != MotionEvent.ACTION_DOWN) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) linkGesture = false
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                val hit = linkRects.firstOrNull { it.first.contains(toPageX(e.x), toPageY(e.y)) }?.second
+                if (hit != null) { linkGesture = true; listener?.onLinkTap(hit); return true }
+                linkGesture = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 listener?.onTouchStart()
                 hoverX = -1f

@@ -130,6 +130,19 @@ data class Page(
     val background: PageBackground? = null,
     /** Pictures placed on the page, drawn above the paper/background and below the ink. */
     val images: List<ImageBox> = emptyList(),
+    /** Links to other pages, shown as small 🔗 chips; tapping one opens the page. */
+    val links: List<PageLink> = emptyList(),
+)
+
+/** A link from a spot on a page (chip at x, y in page units) to [pageId] in [notebookId]. */
+@Serializable
+data class PageLink(
+    val id: String = newId(),
+    val x: Float,
+    val y: Float,
+    val notebookId: String,
+    val pageId: String,
+    val label: String,
 )
 
 @Serializable

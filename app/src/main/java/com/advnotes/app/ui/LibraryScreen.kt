@@ -164,6 +164,8 @@ fun LibraryScreen(
         if (app.settings.state.value.checkUpdates) update = com.advnotes.app.update.Updater.checkQuietly()
     }
     update?.let { UpdateDialog(it) { update = null } }
+    if (update == null) com.advnotes.app.timetable.LessonPrompt(notebooks, onOpen)
+    com.advnotes.app.timetable.ReminderPermission()
 
     LaunchedEffect(Unit) {
         app.repo.refresh()
@@ -248,6 +250,7 @@ fun LibraryScreen(
                             FilterChip(byName, { byName = true }, label = { Text("A–Z") })
                         }
                     }
+                    if (query.isNotBlank()) com.advnotes.app.search.PageSearchResults(query, onOpen)
                 }
             }
             if (notebooks.isEmpty()) {
@@ -415,7 +418,7 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
             Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(tr("Search notebooks"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (value.isEmpty()) Text(tr("Search notebooks and pages"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.text.BasicTextField(
                     value, onChange, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="16dp"
+    android:background="@drawable/widget_bg">
+
+    <TextView android:id="@+id/w_label"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold"
+        android:maxLines="1" android:ellipsize="end" />
+
+    <TextView android:id="@+id/w_subject"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/widget_fg" android:textSize="24sp" android:textStyle="bold"
+        android:maxLines="1" android:ellipsize="end" />
+
+    <TextView android:id="@+id/w_info"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/widget_muted" android:textSize="13sp"
+        android:maxLines="1" android:ellipsize="end" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="bottom" android:layout_marginTop="4dp">
+        <Chronometer android:id="@+id/w_count"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/widget_fg" android:textSize="30sp" android:textStyle="bold" />
+        <TextView android:id="@+id/w_countLabel"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:layout_marginBottom="5dp"
+            android:textColor="@color/widget_muted" android:textSize="13sp"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+
+    <TextView android:id="@+id/w_free"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/widget_fg" android:textSize="13sp"
+        android:maxLines="1" android:ellipsize="end" />
+
+    <TextView android:id="@+id/w_exam"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/widget_alert" android:textSize="13sp"
+        android:maxLines="2" android:ellipsize="end" />
+</LinearLayout>

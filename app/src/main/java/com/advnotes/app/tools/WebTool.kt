@@ -175,6 +175,13 @@ class WebTool(
                     val bridge = Bridge(this, host, scope, if (dark) "dark" else "light", colorsJson,
                         lang, com.advnotes.app.i18n.I18n.name(), stringsJson(lang) ?: "{}")
                     addJavascriptInterface(bridge, "AdvNotesNative")
+                    // The app changed the tool's storage (e.g. homework added from a lasso): let the page reload it.
+                    val web = this
+                    scope.launch {
+                        host.storage.appChanges.collect { key ->
+                            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('advnotesstorage',{detail:{key:${JsonPrimitive(key)}}}))", null)
+                        }
+                    }
                     val shim = runCatching { ctx.assets.open("tools/lib/advnotes.js").bufferedReader().readText() }.getOrDefault("")
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                         WebViewCompat.addDocumentStartJavaScript(this, shim, setOf("https://appassets.androidplatform.net"))

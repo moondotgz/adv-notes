@@ -53,7 +53,7 @@ The page is served from `https://appassets.androidplatform.net/…` inside an An
 | `AdvNotes.selectionImage()` | PNG data URL of the current lasso selection, or `null`. |
 | `AdvNotes.pageImage()` | PNG data URL of the visible part of the page. |
 | `await AdvNotes.ask(prompt, opts)` | Asks the AI provider the user configured. `opts`: `system`, `history: [{role: "user"\|"assistant", text}]`, `image: "selection"\|"page"\|dataURL`, `onText(partial)` for streaming. Resolves with the answer text. |
-| `AdvNotes.storage.get(k)` / `.set(k, v)` / `.getJSON(k, default)` / `.setJSON(k, v)` | Persistent per-tool storage. |
+| `AdvNotes.storage.get(k)` / `.set(k, v)` / `.getJSON(k, default)` / `.setJSON(k, v)` | Persistent per-tool storage. When the app itself changes a key (e.g. homework added from a lasso into the Timetable tool), the page gets an `advnotesstorage` event (`e.detail.key`) so it can reload. App 2.0+. |
 | `await AdvNotes.pickFile(["application/pdf"])` | System file picker; the file is copied into the tool's storage. Resolves `{name, url}` or `null`. Load the `url` with `fetch` or pass it to a library. |
 | `await AdvNotes.files()` / `await AdvNotes.deleteFile(name)` | List or remove stored files: `[{name, url, size}]`. |
 | `AdvNotes.toast(msg)` | Short Android toast. |

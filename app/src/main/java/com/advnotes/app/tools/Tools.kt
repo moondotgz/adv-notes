@@ -62,26 +62,55 @@ interface ToolHost {
 
     fun toast(message: String)
 
+    /** The open notebook and the index of the page on screen (for tools that read several pages). */
+    val notebook: com.advnotes.app.model.Notebook? get() = null
+    val pageIndex: Int get() = 0
+
+    /** Adds a page after the current one holding [texts] (top-to-bottom: y in page units, text) and shows it. */
+    fun addPageWithTexts(texts: List<Pair<Float, String>>) {}
+
     /** Lets the user pick a file (system picker); [onResult] gets null if cancelled. */
     fun pickFile(mimeTypes: List<String>, onResult: (android.net.Uri?) -> Unit)
 }
 
-/** Simple persistent storage, one JSON file + a files folder per tool. */
-class ToolStorage(context: Context, toolId: String) {
+/**
+ * Simple persistent storage, one JSON file + a files folder per tool. There is one instance per tool
+ * ([of]), so the app (e.g. the timetable reminders) and the tool's page never overwrite each other.
+ */
+class ToolStorage private constructor(context: Context, toolId: String) {
     val dir: File = File(context.filesDir, "tooldata/$toolId").apply { mkdirs() }
     private val file = File(dir, "storage.json")
     private val map: MutableMap<String, String> = runCatching {
         AppJson.decodeFromString(JsonObject.serializer(), file.readText()).mapValues { (it.value as JsonPrimitive).content }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
+    /** Keys changed by the app (not by the tool page itself); an open page is told so it can reload. */
+    val appChanges = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
+
     @Synchronized fun get(key: String): String? = map[key]
 
     @Synchronized fun set(key: String, value: String?) {
         if (value == null) map.remove(key) else map[key] = value
-        file.writeText(AppJson.encodeToString(JsonObject.serializer(), JsonObject(map.mapValues { JsonPrimitive(it.value) })))
+        val tmp = File(dir, "storage.json.tmp")
+        tmp.writeText(AppJson.encodeToString(JsonObject.serializer(), JsonObject(map.mapValues { JsonPrimitive(it.value) })))
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        onAnyChange?.invoke(dir.name, key)
     }
 
+    /** A write made by the app rather than the tool page. */
+    fun setFromApp(key: String, value: String?) { set(key, value); appChanges.tryEmit(key) }
+
     fun keys(): Set<String> = synchronized(this) { map.keys.toSet() }
+
+    companion object {
+        private val all = HashMap<String, ToolStorage>()
+        /** Called after any tool's storage changes (tool id, key), e.g. to redraw the timetable widget. */
+        var onAnyChange: ((String, String) -> Unit)? = null
+        fun of(context: Context, toolId: String): ToolStorage = synchronized(all) {
+            // Keyed by folder, so a different files dir (tests start a fresh app each time) gets its own instance.
+            all.getOrPut(File(context.filesDir, "tooldata/$toolId").path) { ToolStorage(context.applicationContext, toolId) }
+        }
+    }
 }
 
 /** manifest.json of a web tool. */

@@ -28,6 +28,13 @@ When you use the solver, handwriting-to-text with an AI engine, or the AI chat t
 - **Python on this device:** when the AI (or you, in the developer console) runs Python, the code runs on your device in a sandboxed WebView. The Python runtime (Pyodide) and libraries such as numpy are downloaded once from the jsDelivr CDN (`cdn.jsdelivr.net`) and kept on the device. Packages you or the AI install with `install_python_package` come from PyPI. Your notes and code are not sent anywhere by this.
 - **MCP servers:** if you add a remote MCP server, the AI may call its tools while answering; the arguments it chooses (for example a search query) are sent to that server, and the server's own privacy policy applies. Tokens you enter for servers are stored in encrypted storage on your device. The list of suggested servers is downloaded from the same public GitHub repository as the tools.
 
+## Study features (optional)
+
+- **Search handwriting** (off by default): when on, images of your pages are sent to your chosen AI provider so it can transcribe them for the search; the transcriptions are stored only on your device.
+- **Check math as I write** (off by default): when on, an image of the lines you just wrote is sent to your AI provider after you pause.
+- **Practice tests, Add to timetable and Make a graph** send images of the pages or the selection you chose to your AI provider when you use them.
+- **Timetable reminders and widget** work entirely on the device, from the data you enter in the Timetable tool.
+
 ## Other network use
 
 - **Tool marketplace:** the app downloads the list of available tools and their files from a public GitHub repository. No personal data is sent beyond what any web request includes (such as your IP address).
