@@ -83,6 +83,15 @@ object Marketplace {
 
     private var cache: Pair<Long, Index>? = null
 
+    /** Reads any file of the store repository at its latest commit (e.g. the MCP server list). */
+    suspend fun fetchText(rel: String): String {
+        if (pinnedBase == null && baseUrl == DEFAULT_BASE) pinnedBase = latestCommitBase()
+        return Http.client.newCall(Request.Builder().url(url(rel)).build()).await().use { r ->
+            if (!r.isSuccessful) throw AiException(tr("Couldn't load the list (HTTP {0}).", r.code))
+            r.body?.string().orEmpty()
+        }
+    }
+
     suspend fun index(force: Boolean = false): Index {
         cache?.let { (t, i) -> if (!force && System.currentTimeMillis() - t < 10 * 60_000) return i }
         pinnedBase = if (baseUrl == DEFAULT_BASE) latestCommitBase() else null   // falls back to …/main/ if the API is unreachable

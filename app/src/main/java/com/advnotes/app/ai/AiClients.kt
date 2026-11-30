@@ -21,8 +21,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** One chat turn. [images] are PNG bytes (only sent on user turns). */
 data class ChatMessage(val fromUser: Boolean, val text: String, val images: List<ByteArray> = emptyList())
 
-/** A request to a vision-capable model: instructions plus a conversation. */
-data class VisionRequest(val system: String, val messages: List<ChatMessage>) {
+/**
+ * A request to a vision-capable model: instructions plus a conversation. With [tools], providers that
+ * support function calling let the model call them (see AiTools.kt); [onTool] reports each call.
+ */
+data class VisionRequest(
+    val system: String,
+    val messages: List<ChatMessage>,
+    val tools: List<AiTool> = emptyList(),
+    val onTool: (ToolEvent) -> Unit = {},
+) {
     /** Single-turn convenience: one prompt and an optional image. */
     constructor(system: String, prompt: String, png: ByteArray?) :
         this(system, listOf(ChatMessage(true, prompt, listOfNotNull(png))))
@@ -167,6 +175,23 @@ private object ModelCache {
 
 private fun ByteArray.b64() = Base64.encodeToString(this, Base64.NO_WRAP)
 
+/** "image/png" or "image/jpeg" from the first bytes. */
+private fun ByteArray.mime(): String = if (size > 2 && this[0] == 0xFF.toByte() && this[1] == 0xD8.toByte()) "image/jpeg" else "image/png"
+
+private fun parseArgs(s: String): kotlinx.serialization.json.JsonObject =
+    runCatching { Http.json.parseToJsonElement(s.ifBlank { "{}" }).jsonObject }.getOrElse { buildJsonObject { } }
+
+/** Text the model wrote in earlier tool rounds stays on screen above the final answer. */
+private class Transcript(private val onText: (String) -> Unit) {
+    private val done = StringBuilder()
+    var round = StringBuilder(); private set
+    fun append(t: String) { round.append(t); onText(shown()) }
+    fun endRound() { if (round.isNotBlank()) { if (done.isNotEmpty()) done.append("\n\n"); done.append(round.trim()) }; round = StringBuilder() }
+    fun shown() = if (done.isEmpty()) round.toString() else if (round.isEmpty()) done.toString() else "$done\n\n$round"
+    /** The answer is the last round's text (earlier rounds are usually "let me calculate…"). */
+    fun answer(last: String) = last.ifBlank { done.toString() }
+}
+
 /** OpenAI Chat Completions — also used for OpenRouter and any OpenAI-compatible server. */
 class OpenAiChatClient(
     private val baseUrl: String,
@@ -178,42 +203,195 @@ class OpenAiChatClient(
         if (baseUrl.isBlank()) throw AiException(tr("Set a base URL for this provider in Settings."))
         if (model.isBlank()) throw AiException(tr("Set a model name for this provider in Settings."))
         if (official && apiKey.isBlank()) throw AiException(tr("Add your API key in Settings."))
-        val body = buildJsonObject {
-            put("model", model)
-            put("stream", true)
-            // Newer OpenAI models only accept max_completion_tokens; compatible servers expect max_tokens.
-            put(if (official) "max_completion_tokens" else "max_tokens", 8000)
-            putJsonArray("messages") {
-                addJsonObject { put("role", "system"); put("content", req.system) }
-                for (m in req.messages) addJsonObject {
-                    put("role", if (m.fromUser) "user" else "assistant")
-                    if (!m.fromUser || m.images.isEmpty()) put("content", m.text)
-                    else putJsonArray("content") {
-                        addJsonObject { put("type", "text"); put("text", m.text) }
-                        for (img in m.images) addJsonObject {
-                            put("type", "image_url")
-                            putJsonObject("image_url") { put("url", "data:image/png;base64," + img.b64()) }
+        val msgs = ArrayList<kotlinx.serialization.json.JsonObject>()
+        msgs += buildJsonObject { put("role", "system"); put("content", req.system) }
+        for (m in req.messages) msgs += buildJsonObject {
+            put("role", if (m.fromUser) "user" else "assistant")
+            if (!m.fromUser || m.images.isEmpty()) put("content", m.text)
+            else putJsonArray("content") {
+                addJsonObject { put("type", "text"); put("text", m.text) }
+                for (img in m.images) addJsonObject {
+                    put("type", "image_url")
+                    putJsonObject("image_url") { put("url", "data:${img.mime()};base64," + img.b64()) }
+                }
+            }
+        }
+        var tools = req.tools
+        val t = Transcript(onText)
+        var round = 0
+        while (true) {
+            val offer = tools.isNotEmpty() && round < MAX_TOOL_ROUNDS
+            val body = buildJsonObject {
+                put("model", model)
+                put("stream", true)
+                // Newer OpenAI models only accept max_completion_tokens; compatible servers expect max_tokens.
+                put(if (official) "max_completion_tokens" else "max_tokens", 8000)
+                putJsonArray("messages") { msgs.forEach { add(it) } }
+                if (offer) putJsonArray("tools") {
+                    for (tool in tools) addJsonObject {
+                        put("type", "function")
+                        putJsonObject("function") { put("name", tool.name); put("description", tool.description); put("parameters", tool.inputSchema) }
+                    }
+                }
+            }
+            val rb = Request.Builder()
+                .url(baseUrl.trimEnd('/') + "/chat/completions")
+                .post(body.toString().toRequestBody(JSON))
+                .header("Accept", "text/event-stream")
+            if (apiKey.isNotBlank()) rb.header("Authorization", "Bearer $apiKey")
+            if (baseUrl.contains("openrouter.ai")) rb.header("X-Title", "Adv Notes")
+
+            data class Call(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+            val calls = sortedMapOf<Int, Call>()
+            try {
+                DevLog.add("ai", "→ $model (round ${round + 1}${if (offer) ", ${tools.size} tools" else ""})")
+                streamSse(rb.build()) { _, data ->
+                    val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
+                    o["error"]?.let { throw AiException(it.obj()?.get("message").str() ?: it.toString()) }
+                    val delta = o["choices"]?.jsonArray?.firstOrNull()?.obj()?.get("delta").obj()
+                    val text = delta?.get("content").str()
+                    if (!text.isNullOrEmpty()) t.append(text)
+                    (delta?.get("tool_calls") as? JsonArray)?.forEach { tc ->
+                        val c = tc.obj() ?: return@forEach
+                        val idx = c["index"].str()?.toIntOrNull() ?: 0
+                        val call = calls.getOrPut(idx) { Call() }
+                        c["id"].str()?.let { call.id = it }
+                        c["function"].obj()?.let { f -> f["name"].str()?.let { call.name += it }; f["arguments"].str()?.let { call.args.append(it) } }
+                    }
+                }
+            } catch (e: AiException) {
+                // Some OpenAI-compatible models don't do tools: answer without them instead of failing.
+                if (offer && round == 0 && e.message.orEmpty().contains("tool", ignoreCase = true)) {
+                    DevLog.add("ai", "model refused tools, retrying without: ${e.message}"); tools = emptyList(); continue
+                }
+                throw e
+            }
+            val roundText = t.round.toString()
+            if (calls.isEmpty() || !offer) return t.answer(roundText)
+            t.endRound()
+            msgs += buildJsonObject {
+                put("role", "assistant")
+                if (roundText.isNotBlank()) put("content", roundText) else put("content", kotlinx.serialization.json.JsonNull)
+                putJsonArray("tool_calls") {
+                    calls.values.forEachIndexed { i, c -> addJsonObject {
+                        put("id", c.id.ifBlank { "call_$i" }); put("type", "function")
+                        putJsonObject("function") { put("name", c.name); put("arguments", c.args.toString().ifBlank { "{}" }) }
+                    } }
+                }
+            }
+            val images = ArrayList<ByteArray>()
+            calls.values.forEachIndexed { i, c ->
+                val r = req.runTool(tools.firstOrNull { it.name == c.name }, c.name, parseArgs(c.args.toString()))
+                images += r.images
+                msgs += buildJsonObject { put("role", "tool"); put("tool_call_id", c.id.ifBlank { "call_$i" }); put("content", r.textForModel()) }
+            }
+            // Tool messages are text-only here, so pictures (e.g. plots) follow as a user message.
+            if (images.isNotEmpty()) msgs += buildJsonObject {
+                put("role", "user")
+                putJsonArray("content") {
+                    addJsonObject { put("type", "text"); put("text", "Images returned by the tool calls above.") }
+                    for (img in images) addJsonObject { put("type", "image_url"); putJsonObject("image_url") { put("url", "data:${img.mime()};base64," + img.b64()) } }
+                }
+            }
+            round++
+        }
+    }
+}
+
+/** Messages-API body pieces shared by the Anthropic and Claude-subscription clients. */
+private fun anthropicMessages(req: VisionRequest): ArrayList<kotlinx.serialization.json.JsonObject> {
+    val msgs = ArrayList<kotlinx.serialization.json.JsonObject>()
+    for (m in req.messages) msgs += buildJsonObject {
+        put("role", if (m.fromUser) "user" else "assistant")
+        putJsonArray("content") {
+            for (img in m.images) addJsonObject {
+                put("type", "image")
+                putJsonObject("source") { put("type", "base64"); put("media_type", img.mime()); put("data", img.b64()) }
+            }
+            addJsonObject { put("type", "text"); put("text", m.text.ifEmpty { " " }) }
+        }
+    }
+    return msgs
+}
+
+/**
+ * One Messages-API conversation with tool use: streams text, runs requested tools, sends their results
+ * back and repeats until the model answers. [request] turns (messages, tools or null) into the HTTP call.
+ */
+private suspend fun anthropicConversation(
+    req: VisionRequest,
+    onText: (String) -> Unit,
+    label: String,
+    request: (JsonArray, JsonArray?) -> Request,
+): String {
+    val msgs = anthropicMessages(req)
+    val toolsJson = if (req.tools.isEmpty()) null else kotlinx.serialization.json.buildJsonArray {
+        for (tool in req.tools) addJsonObject { put("name", tool.name); put("description", tool.description); put("input_schema", tool.inputSchema) }
+    }
+    val t = Transcript(onText)
+    var round = 0
+    while (true) {
+        val offer = toolsJson != null && round < MAX_TOOL_ROUNDS
+        // content blocks of this turn, by index: text or tool_use
+        class Block(val type: String, val id: String = "", val name: String = "", val buf: StringBuilder = StringBuilder())
+        val blocks = sortedMapOf<Int, Block>()
+        var stop: String? = null
+        DevLog.add("ai", "→ $label (round ${round + 1}${if (offer) ", ${req.tools.size} tools" else ""})")
+        streamSse(request(JsonArray(msgs), if (offer) toolsJson else null)) { _, data ->
+            val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
+            when (o["type"].str()) {
+                "content_block_start" -> {
+                    val idx = o["index"].str()?.toIntOrNull() ?: blocks.size
+                    val cb = o["content_block"].obj()
+                    when (cb?.get("type").str()) {
+                        "tool_use" -> blocks[idx] = Block("tool_use", cb?.get("id").str().orEmpty(), cb?.get("name").str().orEmpty())
+                        "text" -> blocks[idx] = Block("text")
+                    }
+                }
+                "content_block_delta" -> {
+                    val idx = o["index"].str()?.toIntOrNull() ?: 0
+                    val d = o["delta"].obj()
+                    when (d?.get("type").str()) {
+                        "text_delta" -> { val s = d?.get("text").str().orEmpty(); blocks.getOrPut(idx) { Block("text") }.buf.append(s); t.append(s) }
+                        "input_json_delta" -> blocks[idx]?.buf?.append(d?.get("partial_json").str().orEmpty())
+                    }
+                }
+                "message_delta" -> o["delta"].obj()?.get("stop_reason").str()?.let { stop = it }
+                "error" -> throw AiException(o["error"].obj()?.get("message").str() ?: data)
+            }
+        }
+        val roundText = t.round.toString()
+        val uses = blocks.values.filter { it.type == "tool_use" }
+        if (stop == "refusal" && t.shown().isBlank()) throw AiException(tr("The model declined to answer this request."))
+        if (uses.isEmpty() || !offer) return t.answer(roundText)
+        t.endRound()
+        msgs += buildJsonObject {
+            put("role", "assistant")
+            putJsonArray("content") {
+                for (b in blocks.values) when (b.type) {
+                    "text" -> if (b.buf.isNotBlank()) addJsonObject { put("type", "text"); put("text", b.buf.toString()) }
+                    "tool_use" -> addJsonObject { put("type", "tool_use"); put("id", b.id); put("name", b.name); put("input", parseArgs(b.buf.toString())) }
+                }
+            }
+        }
+        val results = uses.map { u -> u to req.runTool(req.tools.firstOrNull { it.name == u.name }, u.name, parseArgs(u.buf.toString())) }
+        msgs += buildJsonObject {
+            put("role", "user")
+            putJsonArray("content") {
+                for ((u, r) in results) addJsonObject {
+                    put("type", "tool_result"); put("tool_use_id", u.id)
+                    if (r.isError) put("is_error", true)
+                    putJsonArray("content") {
+                        addJsonObject { put("type", "text"); put("text", r.textForModel()) }
+                        for (img in r.images) addJsonObject {
+                            put("type", "image")
+                            putJsonObject("source") { put("type", "base64"); put("media_type", img.mime()); put("data", img.b64()) }
                         }
                     }
                 }
             }
         }
-        val rb = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/chat/completions")
-            .post(body.toString().toRequestBody(JSON))
-            .header("Accept", "text/event-stream")
-        if (apiKey.isNotBlank()) rb.header("Authorization", "Bearer $apiKey")
-        if (baseUrl.contains("openrouter.ai")) rb.header("X-Title", "Adv Notes")
-
-        val out = StringBuilder()
-        streamSse(rb.build()) { _, data ->
-            val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            o["error"]?.let { throw AiException(it.obj()?.get("message").str() ?: it.toString()) }
-            val delta = o["choices"]?.jsonArray?.firstOrNull()?.obj()?.get("delta").obj()
-            val text = delta?.get("content").str()
-            if (!text.isNullOrEmpty()) { out.append(text); onText(out.toString()) }
-        }
-        return out.toString()
+        round++
     }
 }
 
@@ -243,55 +421,28 @@ class AnthropicClient(
         if (model.isBlank()) throw AiException(tr("Set a model name for this provider in Settings."))
         if (official && apiKey.isBlank()) throw AiException(tr("Add your Anthropic API key in Settings."))
         val useFallbacks = official && FALLBACK_MODELS.any { model.startsWith(it) }
-        val body = buildJsonObject {
-            put("model", model)
-            put("max_tokens", 16000)
-            put("stream", true)
-            put("system", req.system)
-            if (useFallbacks) put("fallbacks", "default")
-            putJsonArray("messages") {
-                for (m in req.messages) addJsonObject {
-                    put("role", if (m.fromUser) "user" else "assistant")
-                    putJsonArray("content") {
-                        for (img in m.images) addJsonObject {
-                            put("type", "image")
-                            putJsonObject("source") {
-                                put("type", "base64"); put("media_type", "image/png"); put("data", img.b64())
-                            }
-                        }
-                        addJsonObject { put("type", "text"); put("text", m.text.ifEmpty { " " }) }
-                    }
-                }
+        return anthropicConversation(req, onText, model) { messages, tools ->
+            val body = buildJsonObject {
+                put("model", model)
+                put("max_tokens", 16000)
+                put("stream", true)
+                put("system", req.system)
+                if (useFallbacks) put("fallbacks", "default")
+                put("messages", messages)
+                if (tools != null) put("tools", tools)
             }
-        }
-        val rb = Request.Builder()
-            .url(endpoint(baseUrl, "messages"))
-            .post(body.toString().toRequestBody(JSON))
-            .header("anthropic-version", if (official) VERSION else COMPAT_VERSION)
-            .header("Accept", "text/event-stream")
-        if (apiKey.isNotBlank()) {
-            rb.header("x-api-key", apiKey)
-            if (!official) rb.header("Authorization", "Bearer $apiKey")
-        }
-        if (useFallbacks) rb.header("anthropic-beta", "server-side-fallback-2026-07-01")
-
-        val out = StringBuilder()
-        var refused = false
-        streamSse(rb.build()) { _, data ->
-            val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            when (o["type"].str()) {
-                "content_block_delta" -> {
-                    val d = o["delta"].obj()
-                    if (d?.get("type").str() == "text_delta") {
-                        out.append(d?.get("text").str().orEmpty()); onText(out.toString())
-                    }
-                }
-                "message_delta" -> if (o["delta"].obj()?.get("stop_reason").str() == "refusal") refused = true
-                "error" -> throw AiException(o["error"].obj()?.get("message").str() ?: data)
+            val rb = Request.Builder()
+                .url(endpoint(baseUrl, "messages"))
+                .post(body.toString().toRequestBody(JSON))
+                .header("anthropic-version", if (official) VERSION else COMPAT_VERSION)
+                .header("Accept", "text/event-stream")
+            if (apiKey.isNotBlank()) {
+                rb.header("x-api-key", apiKey)
+                if (!official) rb.header("Authorization", "Bearer $apiKey")
             }
+            if (useFallbacks) rb.header("anthropic-beta", "server-side-fallback-2026-07-01")
+            rb.build()
         }
-        if (refused && out.isBlank()) throw AiException(tr("The model declined to answer this request."))
-        return out.toString()
     }
 }
 
@@ -308,46 +459,85 @@ class ChatGptCodexClient(private val auth: ChatGptAuth, private val model: Strin
     override suspend fun complete(req: VisionRequest, onText: (String) -> Unit): String {
         val token = auth.validAccessToken() ?: throw AiException(tr("Sign in with ChatGPT in Settings first."))
         val account = auth.accountId()
-        val body = buildJsonObject {
-            put("model", model.ifBlank { "gpt-5" })
-            put("instructions", req.system)
-            put("stream", true)
-            put("store", false)
-            putJsonArray("input") {
-                for (m in req.messages) addJsonObject {
-                    put("type", "message")
-                    put("role", if (m.fromUser) "user" else "assistant")
-                    putJsonArray("content") {
-                        if (m.fromUser) {
-                            addJsonObject { put("type", "input_text"); put("text", m.text) }
-                            for (img in m.images) addJsonObject { put("type", "input_image"); put("image_url", "data:image/png;base64," + img.b64()) }
-                        } else addJsonObject { put("type", "output_text"); put("text", m.text) }
+        val input = ArrayList<kotlinx.serialization.json.JsonObject>()
+        for (m in req.messages) input += buildJsonObject {
+            put("type", "message")
+            put("role", if (m.fromUser) "user" else "assistant")
+            putJsonArray("content") {
+                if (m.fromUser) {
+                    addJsonObject { put("type", "input_text"); put("text", m.text) }
+                    for (img in m.images) addJsonObject { put("type", "input_image"); put("image_url", "data:${img.mime()};base64," + img.b64()) }
+                } else addJsonObject { put("type", "output_text"); put("text", m.text) }
+            }
+        }
+        val t = Transcript(onText)
+        var round = 0
+        while (true) {
+            val offer = req.tools.isNotEmpty() && round < MAX_TOOL_ROUNDS
+            val body = buildJsonObject {
+                put("model", model.ifBlank { "gpt-5" })
+                put("instructions", req.system)
+                put("stream", true)
+                put("store", false)
+                putJsonArray("input") { input.forEach { add(it) } }
+                if (offer) putJsonArray("tools") {
+                    for (tool in req.tools) addJsonObject {
+                        put("type", "function"); put("name", tool.name); put("description", tool.description); put("parameters", tool.inputSchema)
+                    }
+                }
+                putJsonArray("include") { add("reasoning.encrypted_content") }
+            }
+            val rb = Request.Builder().url(URL)
+                .post(body.toString().toRequestBody(JSON))
+                .header("Authorization", "Bearer $token")
+                .header("OpenAI-Beta", "responses=experimental")
+                .header("originator", "codex_cli_rs")
+                .header("Accept", "text/event-stream")
+            if (account != null) rb.header("chatgpt-account-id", account)
+
+            data class Call(val callId: String, val name: String, val args: String)
+            val calls = ArrayList<Call>()
+            DevLog.add("ai", "→ ${model.ifBlank { "gpt-5" }} (round ${round + 1}${if (offer) ", ${req.tools.size} tools" else ""})")
+            streamSse(rb.build()) { _, data ->
+                val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
+                when (o["type"].str()) {
+                    "response.output_text.delta" -> t.append(o["delta"].str().orEmpty())
+                    "response.output_item.done" -> {
+                        val item = o["item"].obj()
+                        if (item?.get("type").str() == "function_call") calls += Call(
+                            item?.get("call_id").str().orEmpty(), item?.get("name").str().orEmpty(), item?.get("arguments").str().orEmpty(),
+                        )
+                    }
+                    "response.failed", "error" -> {
+                        val msg = o["response"].obj()?.get("error").obj()?.get("message").str()
+                            ?: o["error"].obj()?.get("message").str() ?: o["message"].str() ?: data
+                        throw AiException(msg)
                     }
                 }
             }
-            putJsonArray("include") { add("reasoning.encrypted_content") }
-        }
-        val rb = Request.Builder().url(URL)
-            .post(body.toString().toRequestBody(JSON))
-            .header("Authorization", "Bearer $token")
-            .header("OpenAI-Beta", "responses=experimental")
-            .header("originator", "codex_cli_rs")
-            .header("Accept", "text/event-stream")
-        if (account != null) rb.header("chatgpt-account-id", account)
-
-        val out = StringBuilder()
-        streamSse(rb.build()) { _, data ->
-            val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            when (o["type"].str()) {
-                "response.output_text.delta" -> { out.append(o["delta"].str().orEmpty()); onText(out.toString()) }
-                "response.failed", "error" -> {
-                    val msg = o["response"].obj()?.get("error").obj()?.get("message").str()
-                        ?: o["error"].obj()?.get("message").str() ?: o["message"].str() ?: data
-                    throw AiException(msg)
+            val roundText = t.round.toString()
+            if (calls.isEmpty() || !offer) return t.answer(roundText)
+            t.endRound()
+            if (roundText.isNotBlank()) input += buildJsonObject {
+                put("type", "message"); put("role", "assistant")
+                putJsonArray("content") { addJsonObject { put("type", "output_text"); put("text", roundText) } }
+            }
+            val images = ArrayList<ByteArray>()
+            for (c in calls) {
+                input += buildJsonObject { put("type", "function_call"); put("call_id", c.callId); put("name", c.name); put("arguments", c.args.ifBlank { "{}" }) }
+                val r = req.runTool(req.tools.firstOrNull { it.name == c.name }, c.name, parseArgs(c.args))
+                images += r.images
+                input += buildJsonObject { put("type", "function_call_output"); put("call_id", c.callId); put("output", r.textForModel()) }
+            }
+            if (images.isNotEmpty()) input += buildJsonObject {
+                put("type", "message"); put("role", "user")
+                putJsonArray("content") {
+                    addJsonObject { put("type", "input_text"); put("text", "Images returned by the tool calls above.") }
+                    for (img in images) addJsonObject { put("type", "input_image"); put("image_url", "data:${img.mime()};base64," + img.b64()) }
                 }
             }
+            round++
         }
-        return out.toString()
     }
 }
 
@@ -370,56 +560,30 @@ class ClaudeCodeClient(private val auth: ClaudeCodeAuth, private val model: Stri
 
     override suspend fun complete(req: VisionRequest, onText: (String) -> Unit): String {
         val token = auth.validAccessToken() ?: throw AiException(tr("Sign in with Claude in Settings first."))
-        val body = buildJsonObject {
-            put("model", model.ifBlank { "claude-opus-5-5" })
-            put("max_tokens", 16000)
-            put("stream", true)
-            // OAuth tokens are gated to the Claude Code identity, which must be the first system block.
-            putJsonArray("system") {
-                addJsonObject { put("type", "text"); put("text", IDENTITY) }
-                if (req.system.isNotBlank()) addJsonObject { put("type", "text"); put("text", req.system) }
-            }
-            putJsonArray("messages") {
-                for (m in req.messages) addJsonObject {
-                    put("role", if (m.fromUser) "user" else "assistant")
-                    putJsonArray("content") {
-                        for (img in m.images) addJsonObject {
-                            put("type", "image")
-                            putJsonObject("source") {
-                                put("type", "base64"); put("media_type", "image/png"); put("data", img.b64())
-                            }
-                        }
-                        addJsonObject { put("type", "text"); put("text", m.text.ifEmpty { " " }) }
-                    }
+        val m = model.ifBlank { "claude-opus-5-5" }
+        return anthropicConversation(req, onText, m) { messages, tools ->
+            val body = buildJsonObject {
+                put("model", m)
+                put("max_tokens", 16000)
+                put("stream", true)
+                // OAuth tokens are gated to the Claude Code identity, which must be the first system block.
+                putJsonArray("system") {
+                    addJsonObject { put("type", "text"); put("text", IDENTITY) }
+                    if (req.system.isNotBlank()) addJsonObject { put("type", "text"); put("text", req.system) }
                 }
+                put("messages", messages)
+                if (tools != null) put("tools", tools)
             }
+            Request.Builder()
+                .url(URL)
+                .post(body.toString().toRequestBody(JSON))
+                .header("Authorization", "Bearer $token")
+                .header("anthropic-version", "2023-06-01")
+                .header("anthropic-beta", "claude-code-20250219," + ClaudeCodeAuth.OAUTH_BETA)
+                .header("user-agent", ClaudeCodeAuth.USER_AGENT)
+                .header("x-app", "cli")
+                .header("Accept", "text/event-stream")
+                .build()
         }
-        val rb = Request.Builder()
-            .url(URL)
-            .post(body.toString().toRequestBody(JSON))
-            .header("Authorization", "Bearer $token")
-            .header("anthropic-version", "2023-06-01")
-            .header("anthropic-beta", "claude-code-20250219," + ClaudeCodeAuth.OAUTH_BETA)
-            .header("user-agent", ClaudeCodeAuth.USER_AGENT)
-            .header("x-app", "cli")
-            .header("Accept", "text/event-stream")
-
-        val out = StringBuilder()
-        var refused = false
-        streamSse(rb.build()) { _, data ->
-            val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            when (o["type"].str()) {
-                "content_block_delta" -> {
-                    val d = o["delta"].obj()
-                    if (d?.get("type").str() == "text_delta") {
-                        out.append(d?.get("text").str().orEmpty()); onText(out.toString())
-                    }
-                }
-                "message_delta" -> if (o["delta"].obj()?.get("stop_reason").str() == "refusal") refused = true
-                "error" -> throw AiException(o["error"].obj()?.get("message").str() ?: data)
-            }
-        }
-        if (refused && out.isBlank()) throw AiException(tr("The model declined to answer this request."))
-        return out.toString()
     }
 }

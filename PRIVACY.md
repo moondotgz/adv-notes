@@ -2,7 +2,7 @@
 
 Adv Notes is an open-source note-taking app. This page describes what data the app handles. The developer runs no servers for the app and receives none of your data.
 
-_Last updated: 2026-11-16_
+_Last updated: 2026-11-30_
 
 ## Your notes
 
@@ -22,6 +22,11 @@ The app's use of information received from Google APIs adheres to the [Google AP
 ## AI features (optional)
 
 When you use the solver, handwriting-to-text with an AI engine, or the AI chat tool, the content you select (an image of your selection or page, and any text you type) is sent to the AI provider **you choose and configure**: OpenAI, Anthropic, OpenRouter, a ChatGPT sign-in, a Claude Code sign-in, a custom endpoint you enter, or an on-device model that sends nothing anywhere. Your API keys and sign-in tokens are stored on your device in encrypted storage. Each provider's own privacy policy applies to what they receive. Nothing is sent to an AI provider unless you start a request.
+
+## AI tools: Python and MCP servers (optional)
+
+- **Python on this device:** when the AI (or you, in the developer console) runs Python, the code runs on your device in a sandboxed WebView. The Python runtime (Pyodide) and libraries such as numpy are downloaded once from the jsDelivr CDN (`cdn.jsdelivr.net`) and kept on the device. Packages you or the AI install with `install_python_package` come from PyPI. Your notes and code are not sent anywhere by this.
+- **MCP servers:** if you add a remote MCP server, the AI may call its tools while answering; the arguments it chooses (for example a search query) are sent to that server, and the server's own privacy policy applies. Tokens you enter for servers are stored in encrypted storage on your device. The list of suggested servers is downloaded from the same public GitHub repository as the tools.
 
 ## Other network use
 

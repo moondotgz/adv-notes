@@ -1,5 +1,6 @@
 package com.advnotes.app.editor
 
+import com.advnotes.app.ui.apply
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -373,15 +374,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Remembered across solves in this notebook session. */
     var lastSubject = com.advnotes.app.ai.Subject.AUTO
 
+    /** Tools the solver used for the current answer (Python runs, MCP calls). */
+    private val _aiSteps = MutableStateFlow<List<com.advnotes.app.ui.ToolStep>>(emptyList())
+    val aiSteps: StateFlow<List<com.advnotes.app.ui.ToolStep>> = _aiSteps
+
     fun solve(bitmap: Bitmap, mode: SolveMode, extra: String, subject: com.advnotes.app.ai.Subject = lastSubject) {
         lastSubject = subject
         aiJob?.cancel()
+        _aiSteps.value = emptyList()
         _ai.value = AiState.Running("")
         aiJob = viewModelScope.launch {
             try {
                 val provider = a.settings.state.value.provider
                 val client = AiClients.forProvider(provider, a.settings, a.chatGpt, a.claudeCode, a.local)
-                val req = MathSolver.request(bitmap, mode, extra, subject)
+                val tools = com.advnotes.app.mcp.McpHub.aiTools()
+                val base = MathSolver.request(bitmap, mode, extra, subject)
+                val req = if (tools.isEmpty()) base else base.copy(
+                    system = base.system + com.advnotes.app.ui.TOOL_GUIDANCE, tools = tools,
+                    onTool = { e -> _aiSteps.update { it.apply(e) } },
+                )
                 val text = client.complete(req) { partial -> _ai.value = AiState.Running(partial) }
                 _ai.value = if (text.isBlank()) AiState.Error("The model returned an empty answer.") else AiState.Done(text.trim())
             } catch (e: kotlinx.coroutines.CancellationException) {

@@ -52,7 +52,10 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable("trash") { com.advnotes.app.ui.TrashScreen(onBack = { nav.popBackStack() }) }
-                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                        composable("dev/logs") { com.advnotes.app.ui.DevLogsScreen(onBack = { nav.popBackStack() }) }
+                        composable("dev/python") { com.advnotes.app.ui.PythonConsoleScreen(onBack = { nav.popBackStack() }) }
+                        composable("dev/mcp") { com.advnotes.app.ui.McpInspectorScreen(onBack = { nav.popBackStack() }) }
                     }
                 }
             }

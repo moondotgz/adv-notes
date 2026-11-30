@@ -1,5 +1,6 @@
 package com.advnotes.app.ui
 
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,7 +114,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val app = AdvNotesApp.instance
     val s by app.settings.state.collectAsState()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -230,6 +231,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 key(s.provider) { ProviderConfig(s.provider) }
                 TestButton(s.provider)
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                AiToolsSection()
                 }
             }
 
@@ -237,8 +240,21 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             ToolsSection()
 
+            if (s.developerMode) SettingsGroup(tr("Developer"), Icons.Default.Code) {
+                listOf("dev/logs" to tr("Logs"), "dev/python" to tr("Python console"), "dev/mcp" to tr("MCP inspector")).forEach { (route, label) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onOpen(route) }.padding(vertical = 12.dp, horizontal = 4.dp)) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Text(tr("In developer mode the AI chat and the solver also show the code and output of each tool call (tap a tool chip), and web tools get a log button."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
             SettingsGroup(tr("About"), Icons.Default.Info) {
                 Text(tr("Adv Notes {0}", BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyLarge)
+                SwitchRow(tr("Developer mode"), tr("Logs, a Python console, an MCP inspector and tool-call details."), s.developerMode) { v ->
+                    app.settings.update { it.copy(developerMode = v) }
+                }
                 Text(
                     tr("Notebooks are stored on this device. API keys and sign-in tokens are encrypted with the Android Keystore ") +
                         tr("and only sent to the provider you choose."),
@@ -291,7 +307,7 @@ private fun RadioRow(label: String, selected: Boolean, enabled: Boolean = true, 
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

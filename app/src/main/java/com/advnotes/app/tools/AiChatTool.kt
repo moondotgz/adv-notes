@@ -1,5 +1,7 @@
 package com.advnotes.app.tools
 
+import androidx.compose.runtime.collectAsState
+import com.advnotes.app.ui.apply
 import com.advnotes.app.i18n.tr
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -93,7 +95,7 @@ Answer in plain text without Markdown headings, tables or LaTeX; use "•" for l
 Be concise unless asked for detail. Answer in the language the student writes in."""
 
     @Serializable
-    data class Msg(val user: Boolean, val text: String, val attached: String? = null)
+    data class Msg(val user: Boolean, val text: String, val attached: String? = null, val steps: List<com.advnotes.app.ui.ToolStep> = emptyList())
 
     @Serializable
     data class Chat(val id: String = newId(), val title: String = "New chat", val messages: List<Msg> = emptyList(), val updated: Long = System.currentTimeMillis())
@@ -115,6 +117,8 @@ Be concise unless asked for detail. Answer in the language the student writes in
         var job by remember { mutableStateOf<Job?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
         var historyMenu by remember { mutableStateOf(false) }
+        var liveSteps by remember { mutableStateOf<List<com.advnotes.app.ui.ToolStep>>(emptyList()) }
+        val devMode = com.advnotes.app.AdvNotesApp.instance.settings.state.collectAsState().value.developerMode
         var confirmDelete by remember { mutableStateOf<Chat?>(null) }
         fun deleteChat(c: Chat) {
             chats.removeAll { it.id == c.id }
@@ -159,14 +163,18 @@ Be concise unless asked for detail. Answer in the language the student writes in
             save(current.copy(messages = msgs, title = title, updated = System.currentTimeMillis()))
             input = ""; attach = null; photo = null
             streaming = ""
+            liveSteps = emptyList()
             job = scope.launch {
                 try {
                     // Only the newest turn carries the image; earlier ones are text.
                     val history = msgs.mapIndexed { i, m ->
                         ChatMessage(m.user, m.text, if (i == msgs.size - 1) images else emptyList())
                     }
-                    val answer = host.ai().complete(VisionRequest(SYSTEM, history)) { streaming = it }
-                    save(current.copy(messages = current.messages + Msg(false, answer.trim()), updated = System.currentTimeMillis()))
+                    val tools = com.advnotes.app.mcp.McpHub.aiTools()
+                    val req = VisionRequest(if (tools.isEmpty()) SYSTEM else SYSTEM + com.advnotes.app.ui.TOOL_GUIDANCE, history, tools,
+                        onTool = { e -> liveSteps = liveSteps.apply(e) })
+                    val answer = host.ai().complete(req) { streaming = it }
+                    save(current.copy(messages = current.messages + Msg(false, answer.trim(), steps = liveSteps), updated = System.currentTimeMillis()))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     streaming?.takeIf { it.isNotBlank() }?.let { save(current.copy(messages = current.messages + Msg(false, "$it …"))) }
                 } catch (e: Exception) {
@@ -231,13 +239,21 @@ Be concise unless asked for detail. Answer in the language the student writes in
                         ).forEach { (p, a) -> AssistChip(onClick = { send(p, a) }, label = { Text(p) }) }
                     }
                 }
-                itemsIndexed(current.messages) { _, m -> Bubble(m.user, m.text, m.attached,
-                    onInsert = { host.insertText(m.text) }, onCopy = { clipboard.setText(AnnotatedString(m.text)) }) }
+                itemsIndexed(current.messages) { _, m ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!m.user && m.steps.isNotEmpty()) com.advnotes.app.ui.ToolStepsView(m.steps, devMode)
+                        Bubble(m.user, m.text, m.attached,
+                            onInsert = { host.insertText(m.text) }, onCopy = { clipboard.setText(AnnotatedString(m.text)) })
+                    }
+                }
                 streaming?.let { s ->
                     item {
-                        if (s.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.size(8.dp)); Text(tr("Thinking…"))
-                        } else Bubble(false, s, null, {}, {})
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            com.advnotes.app.ui.ToolStepsView(liveSteps, devMode)
+                            if (s.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.size(8.dp)); Text(tr("Thinking…"))
+                            } else Bubble(false, s, null, {}, {})
+                        }
                     }
                 }
                 error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }

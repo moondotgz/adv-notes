@@ -79,6 +79,14 @@ Each provider has a ↻ button that loads its model list, plus a *Test connectio
 **Google Drive sync.** Notebooks sync two-way with an "Adv Notes" folder in your Drive, using the narrow `drive.file` scope. Sync runs automatically every hour and after you close a notebook. If a notebook was edited on two devices, you get a "(conflict copy)" instead of losing edits. Local deletions propagate.
 
 
+## AI tools (MCP and Python)
+
+The solver and the AI chat can call tools instead of working things out by hand (OpenAI-compatible, Anthropic, ChatGPT and Claude sign-ins):
+
+- **Python on the device**: a built-in tool server running Pyodide (CPython in WebAssembly) in a hidden WebView, with numpy, sympy, scipy, pandas and matplotlib loaded on import. Plots come back as images. The runtime downloads once (~15 MB core) and then works offline.
+- **Remote MCP servers** over Streamable HTTP, added from a curated list (`mcp/index.json` in the tools repo: DeepWiki, Context7, Hugging Face, AWS Knowledge, Microsoft Learn, GitHub, …) or by URL, with an optional bearer token.
+- **Developer mode** (Settings → About): logs of AI requests, tool calls, MCP traffic and Python, a Python console, an MCP inspector to list and call tools, and the code/output behind every tool chip in the chat and solver.
+
 ## Appearance
 
 Settings → Appearance: light, dark or system theme; your wallpaper colours, a preset or any custom colour; editor themes (Monokai, Dracula, Rosé Pine, Nord, Gruvbox, Catppuccin, Solarized, Tokyo Night, One Dark); and a choice of fonts (system, serif, and the bundled Nunito, Lora, Atkinson Hyperlegible, Lexend, Caveat and JetBrains Mono, all under the SIL Open Font License, see `app/src/main/assets/licenses/fonts`).

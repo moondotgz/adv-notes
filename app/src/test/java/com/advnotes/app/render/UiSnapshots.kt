@@ -476,6 +476,31 @@ class UiSnapshots {
         snap("53_text_box_fonts")
     }
 
+    /** Settings → AI tools (Python, MCP servers) and the developer screens. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun aiToolsAndDeveloperMode() {
+        val app = AdvNotesApp.instance
+        app.settings.update { it.copy(developerMode = true, pythonTool = true) }
+        com.advnotes.app.mcp.McpHub.add(com.advnotes.app.mcp.McpServerConfig(name = "DeepWiki", url = "http://127.0.0.1:9/mcp"), null)
+        com.advnotes.app.ai.DevLog.add("ai", "→ claude-sonnet-5-5 (round 1, 2 tools)")
+        com.advnotes.app.ai.DevLog.add("tool", "Python/run_python ok in 412 ms")
+        rule.waitForIdle()
+        rule.onNodeWithContentDescriptionCompat("Settings")
+        rule.onNodeWithText("Tools for the AI (MCP)").performScrollTo()
+        snap("80_settings_ai_tools")
+        rule.onNodeWithText("MCP inspector").performScrollTo().performClick()
+        rule.waitForIdle()
+        snap("81_mcp_inspector")
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        rule.waitForIdle()
+        rule.onNodeWithText("Logs").performScrollTo().performClick()
+        rule.waitForIdle()
+        click("All")
+        snap("82_dev_logs")
+        app.settings.update { it.copy(developerMode = false) }
+    }
+
     /** Regression: SHIFT legends pushed key labels out of the keys with big fonts. */
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h891dp-night-xxhdpi", fontScale = 1.3f)

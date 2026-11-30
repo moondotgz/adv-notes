@@ -1101,6 +1101,8 @@ private fun AiSheet(
                 }
                 if (running) OutlinedButton(onClick = vm::cancelAi) { Text(tr("Stop")) }
             }
+            val steps by vm.aiSteps.collectAsState()
+            if (ai !is AiState.Idle) com.advnotes.app.ui.ToolStepsView(steps, settings.developerMode)
             when (val s = ai) {
                 AiState.Idle -> Unit
                 is AiState.Running -> {

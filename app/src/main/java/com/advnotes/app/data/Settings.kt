@@ -82,6 +82,10 @@ data class AppSettings(
     val appFont: String = "SYSTEM",
     /** Key of an editor theme (ui/EditorThemes.kt) or "" for the palette above. */
     val editorTheme: String = "",
+    /** The AI may run Python on the device (built-in MCP server). */
+    val pythonTool: Boolean = true,
+    /** Shows logs, the Python console, the MCP inspector and tool-call details. */
+    val developerMode: Boolean = false,
     /** Paper style for pages added to an imported PDF (the PDF's own pages keep their look). */
     val pdfPaper: String = "NARROW_GRID",
     /** Import PDFs without allowing new pages to be added. */
@@ -145,6 +149,8 @@ class SettingsStore(context: Context) {
         themeSeed = prefs.getInt("themeSeed", 0),
         appFont = prefs.getString("appFont", null) ?: "SYSTEM",
         editorTheme = prefs.getString("editorTheme", null) ?: "",
+        pythonTool = prefs.getBoolean("pythonTool", true),
+        developerMode = prefs.getBoolean("developerMode", false),
         pdfPaper = prefs.getString("pdfPaper", null) ?: "NARROW_GRID",
         pdfLockPages = prefs.getBoolean("pdfLockPages", false),
     )
@@ -172,6 +178,8 @@ class SettingsStore(context: Context) {
             .putInt("themeSeed", s.themeSeed)
             .putString("appFont", s.appFont)
             .putString("editorTheme", s.editorTheme)
+            .putBoolean("pythonTool", s.pythonTool)
+            .putBoolean("developerMode", s.developerMode)
             .putString("pdfPaper", s.pdfPaper)
             .putBoolean("pdfLockPages", s.pdfLockPages)
             .apply()

@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Python</title></head>
+<body>
+<!--
+  Hidden page that hosts the app's Python interpreter (Pyodide). The app serves /pyodide/ from its own
+  storage, downloading each file from the Pyodide CDN the first time it is needed, so later runs work offline.
+  The app talks to it through window.PyHost (Java side) and the run()/install()/reset() functions below.
+-->
+<script src="/pyodide/pyodide.js"></script>
+<script>
+let py = null;
+const PRELUDE = `
+import sys, io, os, base64
+os.environ.setdefault("MPLBACKEND", "Agg")
+
+def __an_figures():
+    """PNG (base64) of every open matplotlib figure, then close them."""
+    if "matplotlib.pyplot" not in sys.modules:
+        return []
+    import matplotlib.pyplot as plt
+    out = []
+    for n in plt.get_fignums():
+        buf = io.BytesIO()
+        plt.figure(n).savefig(buf, format="png", dpi=110, bbox_inches="tight")
+        out.append(base64.b64encode(buf.getvalue()).decode())
+    plt.close("all")
+    return out
+`;
+
+function host(name, ...args) { try { window.PyHost && window.PyHost[name](...args); } catch (e) {} }
+
+async function boot() {
+  try {
+    host('progress', 'Starting Python…');
+    py = await loadPyodide({ indexURL: '/pyodide/' });
+    py.runPython(PRELUDE);
+    host('ready', py.version);
+  } catch (e) {
+    host('failed', String((e && e.message) || e));
+  }
+}
+
+/** Runs code in the shared namespace; reports {stdout, stderr, result, error, images} as JSON. */
+async function run(id, code) {
+  const out = [], err = [];
+  py.setStdout({ batched: s => out.push(s) });
+  py.setStderr({ batched: s => err.push(s) });
+  let result = null, error = null, images = [];
+  try {
+    // numpy, sympy, scipy, matplotlib… are loaded on first import
+    await py.loadPackagesFromImports(code, { messageCallback: m => host('progress', m), errorCallback: m => err.push(m) });
+    const r = await py.runPythonAsync(code);
+    if (r !== undefined && r !== null) {
+      const repr = py.globals.get('repr');
+      result = String(repr(r));
+      repr.destroy && repr.destroy();
+      if (r && r.destroy) r.destroy();
+    }
+  } catch (e) {
+    error = String((e && e.message) || e);
+    // keep only the useful end of Python tracebacks
+    const at = error.lastIndexOf('File "<exec>"');
+    if (at > 0) error = 'Traceback (most recent call last):\n  ' + error.slice(at);
+  }
+  try { const f = py.runPython('__an_figures()'); images = f.toJs(); f.destroy(); } catch (e) {}
+  host('result', id, JSON.stringify({ stdout: out.join('\n'), stderr: err.join('\n'), result, error, images }));
+}
+
+/** Installs a pure-Python package from PyPI (or a Pyodide package) with micropip. */
+async function install(id, name) {
+  try {
+    await py.loadPackage('micropip');
+    await py.pyimport('micropip').install(name);
+    host('result', id, JSON.stringify({ stdout: 'Installed ' + name, stderr: '', result: null, error: null, images: [] }));
+  } catch (e) {
+    host('result', id, JSON.stringify({ stdout: '', stderr: '', result: null, error: String((e && e.message) || e), images: [] }));
+  }
+}
+
+boot();
+</script>
+</body>
+</html>

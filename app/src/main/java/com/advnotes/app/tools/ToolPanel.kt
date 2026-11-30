@@ -91,7 +91,9 @@ fun ToolPanel(
                     }
                     IconButton(onClick = onPicker) { Icon(Icons.Default.Add, tr("Open a tool")) }
                     state.active?.let { id -> tools.firstOrNull { it.id == id } }?.let { t ->
-                        if (t is WebTool) IconButton(onClick = { logFor = t.id }) { Icon(Icons.Default.BugReport, tr("Tool log")) }
+                        // the tool log is a developer feature (Settings → About → Developer mode)
+                        if (t is WebTool && com.advnotes.app.AdvNotesApp.instance.settings.state.collectAsState().value.developerMode)
+                            IconButton(onClick = { logFor = t.id }) { Icon(Icons.Default.BugReport, tr("Tool log")) }
                         IconButton(onClick = { onCloseTool(t.id) }) { Icon(Icons.Default.Close, tr("Close {0}", t.name)) }
                     }
                 }
