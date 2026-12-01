@@ -5,6 +5,7 @@ import com.advnotes.app.data.AppJson
 import com.advnotes.app.tools.ToolStorage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -18,12 +19,14 @@ object Timetable {
     const val TOOL_ID = "timetable"
 
     @Serializable data class Bell(val s: String = "", val e: String = "")
-    @Serializable data class Lesson(val sub: String = "", val room: String = "", val teacher: String = "")
+    @Serializable data class Lesson(val sub: String = "", val room: String = "", val teacher: String = "", val note: String = "", val off: Boolean = false)
     @Serializable data class Data(
         val bells: List<Bell> = emptyList(),
         val days: List<Int> = listOf(1, 2, 3, 4, 5),
         val grid: Map<String, List<Lesson?>> = emptyMap(),
         val first: Int = 1,
+        /** One-day changes (the tool's "subs" key): date → lesson index → substitute lesson, or off = cancelled. */
+        val subs: Map<String, Map<String, Lesson>> = emptyMap(),
     )
     @Serializable data class Event(
         val id: String,
@@ -40,15 +43,22 @@ object Timetable {
     }
 
     /** A lesson on a given day: [index] into the bells, start/end in minutes of the day. */
-    data class Slot(val index: Int, val number: Int, val start: Int, val end: Int, val lesson: Lesson) {
+    data class Slot(val index: Int, val number: Int, val start: Int, val end: Int, val lesson: Lesson, val substitution: Boolean = false) {
         fun startTime(): LocalTime = LocalTime.of(start / 60 % 24, start % 60)
         fun endTime(): LocalTime = LocalTime.of(end / 60 % 24, end % 60)
     }
+
+    private val SUBS = kotlinx.serialization.builtins.MapSerializer(String.serializer(),
+        kotlinx.serialization.builtins.MapSerializer(String.serializer(), Lesson.serializer()))
 
     fun storage(ctx: Context) = ToolStorage.of(ctx, TOOL_ID)
 
     fun data(ctx: Context): Data? = storage(ctx).get("tt")?.let { runCatching { AppJson.decodeFromString(Data.serializer(), it) }.getOrNull() }
         ?.takeIf { d -> d.bells.isNotEmpty() && d.grid.values.any { l -> l.any { it != null && it.sub.isNotBlank() } } }
+        ?.let { d ->
+            val subs = storage(ctx).get("subs")?.let { runCatching { AppJson.decodeFromString(SUBS, it) }.getOrNull() }
+            if (subs != null) d.copy(subs = subs) else d
+        }
 
     fun events(ctx: Context): List<Event> = storage(ctx).get("events")?.let {
         runCatching { AppJson.decodeFromString(ListSerializer(Event.serializer()), it) }.getOrNull()
@@ -61,16 +71,18 @@ object Timetable {
 
     fun minutes(s: String): Int? = Regex("""^(\d{1,2}):(\d{2})""").find(s)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
 
-    /** Lessons with a subject on [date], in order. */
+    /** Lessons with a subject on [date], in order, with that day's substitutions applied (cancelled ones left out). */
     fun lessonsOn(d: Data, date: LocalDate): List<Slot> {
         val dow = date.dayOfWeek.value
-        if (dow !in d.days) return emptyList()
-        val row = d.grid[dow.toString()].orEmpty()
+        val row = if (dow in d.days) d.grid[dow.toString()].orEmpty() else emptyList()
+        val subs = d.subs[date.toString()].orEmpty()
         return d.bells.mapIndexedNotNull { i, b ->
-            val l = row.getOrNull(i)?.takeIf { it.sub.isNotBlank() } ?: return@mapIndexedNotNull null
+            val o = subs[i.toString()]
+            if (o?.off == true) return@mapIndexedNotNull null
+            val l = (o?.takeIf { it.sub.isNotBlank() } ?: row.getOrNull(i))?.takeIf { it.sub.isNotBlank() } ?: return@mapIndexedNotNull null
             val s = minutes(b.s) ?: return@mapIndexedNotNull null
             val e = minutes(b.e) ?: return@mapIndexedNotNull null
-            Slot(i, i + d.first, s, e, l)
+            Slot(i, i + d.first, s, e, l, substitution = o != null)
         }
     }
 

@@ -138,6 +138,7 @@ fun LessonPrompt(notebooks: List<NotebookSummary>, onOpen: (String) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     listOfNotNull(
+                        if (o.slot.substitution) "↺ " + tr("substitution") else null,
                         tr("Lesson {0}", o.slot.number) + " · " + o.slot.startTime() + "–" + o.slot.endTime(),
                         o.slot.lesson.room.takeIf { it.isNotBlank() }?.let { tr("room {0}", it) },
                         o.slot.lesson.teacher.takeIf { it.isNotBlank() },

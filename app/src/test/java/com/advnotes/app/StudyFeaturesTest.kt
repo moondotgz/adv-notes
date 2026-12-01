@@ -53,6 +53,19 @@ class StudyFeaturesTest {
         assertEquals(1, Timetable.eventSlot(tt, e.copy(p = 1))?.index)
     }
 
+    @Test fun substitutionsChangeOnlyThatDay() {
+        val d = tt.copy(subs = mapOf("2026-11-30" to mapOf(
+            "1" to Timetable.Lesson("Biologia", "30", "Kowalska", note = "with 2B"),
+            "3" to Timetable.Lesson(off = true),
+        )))
+        val mon = Timetable.lessonsOn(d, LocalDate.of(2026, 11, 30))
+        assertEquals(listOf("Matemática", "Biologia"), mon.map { it.lesson.sub })   // Química cancelled
+        assertTrue(mon[1].substitution)
+        assertEquals("08:45", Timetable.now(d, LocalDateTime.of(2026, 11, 30, 8, 30)).let { Timetable.lessonsOn(d, LocalDate.of(2026, 11, 30))[0].endTime().toString() })
+        assertEquals("09:40", Timetable.now(d, LocalDateTime.of(2026, 11, 30, 9, 0)).freeAt.toString())  // free earlier
+        assertEquals(listOf("Matemática", "Física", "Química"), Timetable.lessonsOn(d, LocalDate.of(2026, 12, 7)).map { it.lesson.sub })
+    }
+
     private fun line(id: String, x: Float, y: Float, w: Float = 60f, h: Float = 30f) =
         Stroke(id = id, color = 0, width = 3f, pts = floatArrayOf(x, y, 1f, x + w, y + h, 1f))
 

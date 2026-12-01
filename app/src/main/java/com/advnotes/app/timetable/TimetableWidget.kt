@@ -73,8 +73,11 @@ class TimetableWidget : AppWidgetProvider() {
             val n = Timetable.now(d, at)
             val today = at.toLocalDate()
             fun info(s: Timetable.Slot) = listOfNotNull(
+                if (s.substitution) "↺ " + tr("substitution") else null,
                 tr("Lesson {0}", s.number) + " · " + s.startTime() + "–" + s.endTime(),
                 s.lesson.room.takeIf { it.isNotBlank() }?.let { tr("room {0}", it) },
+                s.lesson.teacher.takeIf { s.substitution && it.isNotBlank() },
+                s.lesson.note.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
             fun countdown(to: LocalDateTime, label: String) {
                 val left = Duration.between(at, to).toMillis()
