@@ -554,7 +554,7 @@
   "Undo": "Desfazer",
   "Uninstall": "Desinstalar",
   "until classes start": "até as aulas começarem",
-  "until the bell": "até o sinal",
+  "until the bell ({0})": "até o sinal ({0})",
   "until the lesson starts": "até a aula começar",
   "Update": "Atualizar",
   "Update available": "Atualização disponível",

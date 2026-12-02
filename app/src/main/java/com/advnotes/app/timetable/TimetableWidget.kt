@@ -37,18 +37,30 @@ class TimetableWidget : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(ctx)
             val ids = mgr.getAppWidgetIds(ComponentName(ctx, TimetableWidget::class.java))
             if (ids.isEmpty()) return
-            val (views, nextChange) = build(ctx, LocalDateTime.now())
+            val now = LocalDateTime.now()
+            val (views, nextChange) = build(ctx, now)
             mgr.updateAppWidget(ids, views)
-            scheduleTick(ctx, nextChange)
+            val dayOn = Timetable.data(ctx)?.let { Timetable.now(it, now).freeAt } != null
+            scheduleTick(ctx, nextChange, dayOn)
         }
 
-        private fun scheduleTick(ctx: Context, at: LocalDateTime) {
+        /**
+         * Redraws at the next bell. The countdown is a Chronometer that would run past zero, so this has to be on
+         * time: an exact alarm when Android allows it (USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM), else a short window.
+         * A second, relaxed alarm keeps "free in …" current while the school day is on.
+         */
+        private fun scheduleTick(ctx: Context, at: LocalDateTime, minuteRefresh: Boolean) {
             val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-            val pi = PendingIntent.getBroadcast(ctx, 0, Intent(ctx, TimetableWidget::class.java).setAction(ACTION_TICK),
+            fun pi(code: Int) = PendingIntent.getBroadcast(ctx, code, Intent(ctx, TimetableWidget::class.java).setAction(ACTION_TICK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            // Inexact (no exact-alarm permission needed); a window of a minute keeps it close to the bell.
-            am.setWindow(AlarmManager.RTC, ms, 60_000, pi)
+            val exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+            runCatching {
+                if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi(0))
+                else am.setWindow(AlarmManager.RTC_WAKEUP, ms, 30_000, pi(0))
+            }.onFailure { am.setWindow(AlarmManager.RTC, ms, 60_000, pi(0)) }
+            if (minuteRefresh) am.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 15 * 60_000L, 5 * 60_000L, pi(1))
+            else am.cancel(pi(1))
         }
 
         private fun hm(d: Duration): String {
@@ -95,7 +107,7 @@ class TimetableWidget : AppWidgetProvider() {
                     v.setTextViewText(R.id.w_subject, cur.lesson.sub)
                     v.setTextViewText(R.id.w_info, info(cur))
                     val end = today.atTime(cur.endTime())
-                    countdown(end, tr("until the bell") + (next?.let { " · " + tr("next: {0}", it.lesson.sub) } ?: ""))
+                    countdown(end, tr("until the bell ({0})", cur.endTime().toString()) + (next?.let { " · " + tr("next: {0}", it.lesson.sub) } ?: ""))
                     change = end
                 }
                 next != null -> {
@@ -104,7 +116,7 @@ class TimetableWidget : AppWidgetProvider() {
                     v.setTextViewText(R.id.w_label, if (first) tr("BEFORE SCHOOL") else tr("BREAK"))
                     v.setTextViewText(R.id.w_subject, tr("Next: {0}", next.lesson.sub))
                     v.setTextViewText(R.id.w_info, info(next))
-                    if (Duration.between(at, start).toHours() < 12) countdown(start, if (first) tr("until classes start") else tr("until the lesson starts"))
+                    if (Duration.between(at, start).toHours() < 12) countdown(start, (if (first) tr("until classes start") else tr("until the lesson starts")) + " (" + next.startTime() + ")")
                     else { v.setViewVisibility(R.id.w_count, View.GONE); v.setViewVisibility(R.id.w_countLabel, View.GONE) }
                     change = start
                 }
@@ -132,9 +144,7 @@ class TimetableWidget : AppWidgetProvider() {
                 val whenTxt = when (days) { 0L -> tr("today"); 1L -> tr("tomorrow"); else -> tr("in {0} days", days) }
                 v.setTextViewText(R.id.w_exam, Reminders.describe(d, exam).substringBefore(" (") + " · " + whenTxt)
             }
-            // "Free in …" counts in minutes: redraw at least every 15 minutes while the day is on.
-            if (freeAt != null) change = minOf(change, at.plusMinutes(15))
-            return v to change.plusSeconds(2)
+            return v to change.plusSeconds(1)
         }
 
     }

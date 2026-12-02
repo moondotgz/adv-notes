@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Exam and homework reminders from the Timetable tool (asked for only once a timetable exists). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The Timetable widget redraws exactly at the bell (its countdown would otherwise run past zero).
+         USE_EXACT_ALARM is granted on Android 13+; SCHEDULE_EXACT_ALARM covers Android 12. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <application
         android:name=".AdvNotesApp"
