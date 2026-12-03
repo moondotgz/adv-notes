@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adv Notes</title>
+<meta name="description" content="A notebook-style handwriting app for Android, built for the S Pen, with an AI solver, handwriting-to-text, imports from other note apps and a side panel of tools.">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="img/icon.svg" alt="">Adv Notes</a>
+    <a class="link opt" href="#features">Features</a>
+    <a class="link opt" href="#tools">Tools</a>
+    <a class="link opt" href="#ai">AI</a>
+    <a class="link" href="https://github.com/moondotgz/adv-notes">GitHub</a>
+  </div>
+</nav>
+
+<header>
+  <div class="wrap">
+    <h1>Adv Notes</h1>
+    <p>A notebook-style handwriting app for Android, built for the S Pen. It has an AI solver for math, physics and chemistry, handwriting-to-text, imports from other note apps, and a side panel of tools.</p>
+    <div class="buttons">
+      <a class="btn primary" id="download" href="https://github.com/moondotgz/adv-notes/releases/latest">Download APK</a>
+      <a class="btn" href="https://github.com/moondotgz/adv-notes">Source code</a>
+      <span class="small" id="version">Free and open source. Android 8.0+</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="shots">
+    <img src="img/03_editor_ink.webp" width="720" height="1152" alt="Writing with the pen">
+    <img src="img/04_editor_lasso.webp" width="720" height="1152" alt="Lasso selection">
+    <img src="img/05_ai_sheet.webp" width="720" height="1152" alt="AI solver answer" loading="lazy">
+    <img src="img/01_library.webp" width="720" height="1152" alt="Notebook library" loading="lazy">
+    <img src="img/13_calculator.webp" width="720" height="1152" alt="Scientific calculator" loading="lazy">
+    <img src="img/15_ai_chat.webp" width="720" height="1152" alt="AI chat" loading="lazy">
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Writing</h2>
+    <div class="grid">
+      <div class="card"><h3>Pressure-sensitive pen</h3><p>S Pen or any active stylus, with an adjustable pressure curve and smoothed, variable-width strokes.</p></div>
+      <div class="card"><h3>Hold to snap</h3><p>Draw and keep the pen still: it becomes a straight line, circle, rectangle, triangle or polygon.</p></div>
+      <div class="card"><h3>Lasso</h3><p>Select ink and text, then move, resize, duplicate, recolour, delete, convert to text or solve.</p></div>
+      <div class="card"><h3>Highlighter, shapes, eraser</h3><p>Highlighter under the ink, a shape tool, whole-stroke or partial eraser, and the S Pen side button.</p></div>
+      <div class="card"><h3>Palm rejection</h3><p>Fingers draw until a pen is seen; after that they only scroll and zoom.</p></div>
+      <div class="card"><h3>Paper</h3><p>Plain, grid, dotted, Oxford, college and wide ruled, Cornell, isometric. White, cream, mint or dark.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>On a tablet</h2>
+    <div class="shots wide">
+      <img src="img/31_two_pages_with_picture.webp" width="1400" height="875" alt="Two pages side by side" loading="lazy">
+      <img src="img/32_pen_options_popout.webp" width="1400" height="875" alt="Pen options" loading="lazy">
+      <img src="img/34_page_list.webp" width="1400" height="875" alt="Page list" loading="lazy">
+      <img src="img/35_paper_style.webp" width="1400" height="875" alt="Paper style" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<section id="import">
+  <div class="wrap split">
+    <div>
+      <h2>Import from other apps</h2>
+      <ul>
+        <li><b>Samsung Notes</b> <code>.sdocx</code>: handwriting comes in as editable strokes with colour, size and pressure.</li>
+        <li><b>PDF</b>, which is also how GoodNotes, Notability and OneNote export. Every page can be written on.</li>
+        <li><b>Images</b>: PNG, JPEG, WebP; several at once for several pages.</li>
+        <li><b>Xournal++</b> <code>.xopp</code>: strokes, highlighter, text and paper style.</li>
+      </ul>
+      <p class="small">Notebooks sync two-way with Google Drive and export to PDF.</p>
+    </div>
+    <img src="img/paper_styles.webp" width="700" height="966" alt="Paper styles" loading="lazy" style="max-width:300px;justify-self:center">
+  </div>
+</section>
+
+<section id="ai">
+  <div class="wrap split">
+    <img src="img/17_solver_subjects.webp" width="720" height="1152" alt="Solver subjects" loading="lazy" style="max-width:300px;justify-self:center">
+    <div>
+      <h2>AI</h2>
+      <ul>
+        <li><b>Solver</b>: lasso a problem and pick <i>Solve</i>, <i>Answer only</i>, <i>Check my work</i> or <i>Hint</i>. Physics keeps SI units; chemistry balances equations.</li>
+        <li><b>Handwriting to text</b> in 27 languages, on-device with ML Kit or through your AI provider.</li>
+        <li><b>Python on the device</b> (numpy, sympy, scipy, matplotlib) and remote MCP servers as tools for the AI.</li>
+        <li><b>Your choice of provider</b>: OpenAI, Anthropic, OpenRouter, any OpenAI- or Anthropic-compatible server, or a model running fully offline with llama.cpp.</li>
+      </ul>
+      <p class="small">Every AI feature is optional and can be turned off.</p>
+    </div>
+  </div>
+</section>
+
+<section id="tools">
+  <div class="wrap">
+    <h2>Tools panel</h2>
+    <div class="grid">
+      <div class="card"><h3>Scientific calculator</h3><p>Fractions, roots, integrals, derivatives, sums, 47 constants, unit conversions, equation solvers and statistics.</p></div>
+      <div class="card"><h3>PDF reader</h3><p>Library, table of contents, bookmarks, search, and <i>Cite this page</i> into your notes.</p></div>
+      <div class="card"><h3>AI chat</h3><p>Explanations, translation, quizzes and flashcards, with your selection or the page as context.</p></div>
+      <div class="card"><h3>More tools</h3><p>Install timetable, practice tests and others from <a href="https://github.com/moondotgz/adv-notes-tools">the tools repository</a>, or <a href="https://github.com/moondotgz/adv-notes/blob/main/docs/TOOLS.md">write your own</a> in HTML and JavaScript.</p></div>
+    </div>
+    <div style="margin-top:24px"><img src="img/pdf_reader.webp" width="1280" height="584" alt="PDF reader beside a notebook" loading="lazy" style="border-radius:14px;border:1px solid var(--line)"></div>
+  </div>
+</section>
+
+<section id="study">
+  <div class="wrap">
+    <h2>Study</h2>
+    <div class="grid">
+      <div class="card"><h3>Timetable</h3><p>Opens the right notebook during a lesson, reminds you of exams and homework, and has a home-screen widget.</p></div>
+      <div class="card"><h3>Practice tests</h3><p>A test written from your notes, answered by hand and marked against its answer key.</p></div>
+      <div class="card"><h3>Search handwriting</h3><p>Library search finds typed text, handwriting and imported PDFs.</p></div>
+      <div class="card"><h3>Linked pages</h3><p>Link any selection to another page, in any notebook.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/moondotgz/adv-notes">GitHub</a>
+    <a href="https://github.com/moondotgz/adv-notes/releases">Releases</a>
+    <a href="https://github.com/moondotgz/adv-notes-tools">Tools</a>
+    <a href="privacy.html">Privacy</a>
+  </div>
+</footer>
+
+<script>
+fetch("https://api.github.com/repos/moondotgz/adv-notes/releases/latest")
+  .then(r => r.ok ? r.json() : null)
+  .then(r => {
+    if (!r) return;
+    const apk = (r.assets || []).find(a => a.name.endsWith(".apk"));
+    if (apk) document.getElementById("download").href = apk.browser_download_url;
+    document.getElementById("version").textContent = r.name || r.tag_name;
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>
