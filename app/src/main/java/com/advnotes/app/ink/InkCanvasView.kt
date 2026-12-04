@@ -127,6 +127,12 @@ class InkCanvasView(context: Context) : View(context) {
             pendingSelectImage?.let { id ->
                 if (value.images.any { it.id == id }) { pendingSelectImage = null; post { setSelection(emptySet(), emptySet(), setOf(id)) } }
             }
+            pendingSelect?.let { ids ->
+                val st = value.strokes.filter { it.id in ids }.map { it.id }.toSet()
+                val tx = value.texts.filter { it.id in ids }.map { it.id }.toSet()
+                val im = value.images.filter { it.id in ids }.map { it.id }.toSet()
+                if (st.isNotEmpty() || tx.isNotEmpty() || im.isNotEmpty()) { pendingSelect = null; post { setSelection(st, tx, im) } }
+            }
             layerDirty = true
             invalidate()
         }
@@ -1068,6 +1074,18 @@ class InkCanvasView(context: Context) : View(context) {
             images = page.images.filter { it.id !in sel.imageIds }))
         listener?.onSelectionChanged(null)
     }
+
+    /** What is selected, for copy/cut and moving to another page. */
+    fun selectionClip(): com.advnotes.app.editor.Clip? {
+        val sel = selection ?: return null
+        return com.advnotes.app.editor.Clip(
+            page.strokes.filter { it.id in sel.strokeIds }, page.texts.filter { it.id in sel.textIds },
+            page.images.filter { it.id in sel.imageIds }, notebookId, page.id,
+        ).takeIf { !it.isEmpty }
+    }
+
+    /** Items pasted onto a page arrive here to be selected once that page is shown. */
+    var pendingSelect: Set<String>? = null
 
     fun duplicateSelection() {
         val sel = selection ?: return

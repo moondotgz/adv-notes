@@ -1,6 +1,7 @@
 package com.advnotes.app.editor
 
 import com.advnotes.app.i18n.tr
+import com.advnotes.app.i18n.trn
 
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -60,6 +61,9 @@ import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -212,6 +216,18 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     }
     var graphReq by remember { mutableStateOf<Pair<Bitmap, RectF>?>(null) }
     var linkAt by remember { mutableStateOf<RectF?>(null) }
+    val canvases = remember { arrayOfNulls<InkCanvasView>(2) }
+    var moving by remember { mutableStateOf<Clip?>(null) }
+    /** Pastes [clip] onto page [index]; same place when it comes from another page, nudged when pasted on its own page. */
+    fun pasteOnto(clip: Clip, index: Int) {
+        val book = vm.ui.value.notebook ?: return
+        val target = book.pages.getOrNull(index) ?: return
+        val off = if (clip.pageId == target.id && clip.notebookId == book.id) 24f else 0f
+        scope.launch {
+            val ids = vm.paste(clip, target.id, off, off)
+            canvases.forEach { it?.pendingSelect = ids }
+        }
+    }
     var cropping by remember { mutableStateOf<Pair<Int, com.advnotes.app.model.ImageBox>?>(null) }   // slot, picture
     /** Opens a page: in this notebook by switching page, in another by opening that notebook on it. */
     fun goToPage(nbId: String, pageId: String) {
@@ -275,7 +291,6 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     var showRename by remember { mutableStateOf(false) }
     var showNav by remember { mutableStateOf(false) }
     var showPages by remember { mutableStateOf(false) }
-    val canvases = remember { arrayOfNulls<InkCanvasView>(2) }
     var activeSlot by remember { mutableStateOf(0) }
     var lastSwipe by remember { mutableStateOf(0) }
     var menu by remember { mutableStateOf(false) }
@@ -396,6 +411,9 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                             }
                             DropdownMenuItem(text = { Text(tr("Insert pages from file…")) }, onClick = { menu = false; insertLauncher.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text(tr("Fit page to screen")) }, onClick = { menu = false; canvas?.fitPage() })
+                            InkClipboard.clip?.let { clip ->
+                                DropdownMenuItem(text = { Text(tr("Paste")) }, onClick = { menu = false; pasteOnto(clip, ui.pageIndex) })
+                            }
                             if (settings.aiEnabled) DropdownMenuItem(
                                 text = { Text(tr("Check math as I write")) },
                                 trailingIcon = { androidx.compose.material3.Checkbox(settings.mathCheck, null) },
@@ -575,6 +593,18 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                             }, onCancel = { cropping = null })
                         }
                     }
+                    // Something copied or cut: a Paste chip at the bottom of the page until it's used or dismissed.
+                    if (slot == activeSlot && cropping == null && selInfo == null) InkClipboard.clip?.let { clip ->
+                        Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp), shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, shadowElevation = 6.dp) {
+                            Row(Modifier.padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton({ pasteOnto(clip, vm.ui.value.pageIndex - vm.ui.value.pageIndex % step + slot) }) {
+                                    Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                    Text(trn(clip.count, "Paste {0} item", "Paste {0} items"))
+                                }
+                                IconButton({ InkClipboard.clip = null }) { Icon(Icons.Default.Close, tr("Clear clipboard")) }
+                            }
+                        }
+                    }
                     if (slot == activeSlot && cropping == null) selInfo?.let { s ->
                         val density = LocalDensity.current
                         val barH = with(density) { 52.dp.toPx() }
@@ -611,6 +641,17 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                                 graphReq = img to graphPlacement(sel, RectF(0f, 0f, com.advnotes.app.model.PAGE_WIDTH, page.height))
                             },
                             onLink = { linkAt = canvas?.selectionBoundsPage() },
+                            onCopy = {
+                                InkClipboard.clip = canvas?.selectionClip()
+                                Toast.makeText(ctx, tr("Copied – go to any page and tap Paste"), Toast.LENGTH_SHORT).show()
+                            },
+                            onCut = {
+                                val v = canvas
+                                InkClipboard.clip = v?.selectionClip()
+                                v?.deleteSelection()
+                                Toast.makeText(ctx, tr("Cut – go to any page and tap Paste"), Toast.LENGTH_SHORT).show()
+                            },
+                            onMove = { moving = canvas?.selectionClip() },
                             onCrop = canvas?.let { v ->
                                 val one = v.selectedImages().singleOrNull()
                                 if (one != null && v.selectedStrokes().isEmpty() && v.selectedTexts().isEmpty()) ({ cropping = activeSlot to one }) else null
@@ -750,6 +791,20 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     }
 
 
+    moving?.let { clip ->
+        val book = ui.notebook
+        if (book != null) MovePageDialog(book, ui.pageIndex,
+            onPick = { i ->
+                canvas?.clearSelection(); vm.removeClip(clip); moving = null
+                vm.goTo(i); pasteOnto(clip, i)
+            },
+            onNewPage = if (book.lockPages) null else ({
+                canvas?.clearSelection(); vm.removeClip(clip); moving = null
+                val at = book.pages.size
+                vm.goTo(book.pages.size - 1); vm.addPage(); pasteOnto(clip, at)
+            }),
+            onDismiss = { moving = null })
+    }
     linkAt?.let { at ->
         val book = ui.notebook
         if (book != null) LinkPickerDialog(book, onPick = { t ->
@@ -1001,6 +1056,9 @@ private fun SelectionBar(
     onHomework: (() -> Unit)?,
     onGraph: (() -> Unit)?,
     onLink: () -> Unit,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
+    onMove: () -> Unit,
     /** Shown when exactly one picture is selected. */
     onCrop: (() -> Unit)?,
     onDuplicate: () -> Unit,
@@ -1030,8 +1088,16 @@ private fun SelectionBar(
             if (hasItems) IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, tr("Delete")) }
             Box {
                 var more by remember { mutableStateOf(false) }
-                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, tr("More")) }
+                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, tr("More actions")) }
                 DropdownMenu(more, { more = false }) {
+                    if (hasItems) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Copy")) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                            onClick = { more = false; onCopy() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Cut")) }, leadingIcon = { Icon(Icons.Default.ContentCut, null) },
+                            onClick = { more = false; onCut() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Move to page…")) }, leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
+                            onClick = { more = false; onMove() })
+                    }
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(tr("Link to page…")) }, leadingIcon = { Icon(Icons.Default.Link, null) },
                         onClick = { more = false; onLink() })

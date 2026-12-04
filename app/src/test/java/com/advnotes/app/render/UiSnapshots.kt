@@ -271,6 +271,11 @@ class UiSnapshots {
     }
 
     /** Pictures load on a background thread; give it time and let the redraw callback run. */
+    /** Lets the editor's delayed save (800 ms) run before reading the notebook file. */
+    private fun settle() {
+        repeat(8) { ShadowLooper.idleMainLooper(250, TimeUnit.MILLISECONDS); rule.waitForIdle(); Thread.sleep(50) }
+    }
+
     private fun waitForPictures() {
         repeat(4) { Thread.sleep(400); ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS); rule.waitForIdle() }
     }
@@ -580,6 +585,42 @@ class UiSnapshots {
         val c = cropped.crop!!
         assert(kotlin.math.abs(c[0] - 0.25f) < 0.03f && kotlin.math.abs(c[1] - 0.25f) < 0.03f && c[2] == 1f && c[3] == 1f) { "crop $c" }
         assert(kotlin.math.abs(cropped.x - 350f) < 12f && kotlin.math.abs(cropped.w - 450f) < 12f) { "box $cropped" }
+    }
+
+    /** Lasso → Move to page sends ink to another page; Copy + Paste puts a copy back in the same place. */
+    @Test fun moveAndPasteBetweenPages() {
+        val app = AdvNotesApp.instance
+        val stroke = com.advnotes.app.model.Stroke(id = "s1", color = 0xFF2D4BD8.toInt(), width = 4f,
+            pts = floatArrayOf(200f, 300f, 1f, 400f, 360f, 1f, 600f, 300f, 1f))
+        val nbId = runBlocking { app.repo.save(Notebook(title = "Move", pages = listOf(com.advnotes.app.model.Page(strokes = listOf(stroke)), com.advnotes.app.model.Page()))) }.id
+        rule.waitForIdle()
+        rule.onNodeWithText("Move").performClick()
+        rule.waitForIdle()
+        val v = rule.runOnUiThread { findCanvas(rule.activity.window.decorView)!! }
+        rule.runOnUiThread { v.pendingSelect = setOf("s1"); v.page = v.page.copy() }
+        waitForPictures()
+        rule.onNodeWithContentDescriptionCompat("More actions")
+        click("Move to page…")
+        snap("97_move_to_page")
+        click("2")
+        waitForPictures()
+        val after = run { settle(); runBlocking { app.repo.load(nbId) } }!!
+        assert(after.pages[0].strokes.isEmpty()) { "page 1 still has ${after.pages[0].strokes.size}" }
+        assert(after.pages[1].strokes.size == 1 && after.pages[1].strokes[0].x(0) == 200f) { "page 2: ${after.pages[1].strokes}" }
+        // Copy it from page 2 and paste on page 1.
+        rule.runOnUiThread { v.pendingSelect = setOf(after.pages[1].strokes[0].id); v.page = v.page.copy() }
+        waitForPictures()
+        rule.onNodeWithContentDescriptionCompat("More actions")
+        click("Copy")
+        rule.runOnUiThread { v.clearSelection() }
+        rule.onNodeWithContentDescriptionCompat("Previous page")
+        waitForPictures()
+        snap("98_paste_chip")
+        click("Paste 1 item")
+        waitForPictures()
+        val pasted = run { settle(); runBlocking { app.repo.load(nbId) } }!!
+        assert(pasted.pages[0].strokes.size == 1 && pasted.pages[0].strokes[0].x(0) == 200f) { "page 1 after paste: ${pasted.pages[0].strokes}" }
+        com.advnotes.app.editor.InkClipboard.clip = null
     }
 
     @Test fun studySettings() {
