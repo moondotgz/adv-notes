@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onRoot
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -544,6 +545,41 @@ class UiSnapshots {
         assert(nb.title == "Física")
         // Storage instances live for the whole process: don't leave a timetable (and its prompt) for later tests.
         tt.set("tt", null); tt.set("events", null)
+    }
+
+    /** Select a picture, crop it by dragging a corner, and check the crop is kept as fractions of the picture. */
+    @Test fun cropPicture() {
+        val app = AdvNotesApp.instance
+        val nbId = com.advnotes.app.model.newId()
+        val asset = "img-crop.png"
+        app.repo.assetFile(nbId, asset).apply { parentFile?.mkdirs() }.outputStream().use { sampleImage().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val im = com.advnotes.app.model.ImageBox(id = "pic", asset = asset, x = 200f, y = 300f, w = 600f, h = 400f)
+        runBlocking { app.repo.save(Notebook(id = nbId, title = "Crop", pages = listOf(com.advnotes.app.model.Page(images = listOf(im))))) }
+        rule.waitForIdle()
+        val bg = com.advnotes.app.model.PageBackground(asset)
+        for (i in 0 until 40) { if (com.advnotes.app.ink.Backgrounds.get(nbId, bg) {} != null) break; Thread.sleep(100); ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS) }
+        rule.onNodeWithText("Crop").performClick()
+        rule.waitForIdle()
+        val v = rule.runOnUiThread { findCanvas(rule.activity.window.decorView)!! }
+        rule.runOnUiThread { v.pendingSelectImage = "pic"; v.page = v.page.copy() }
+        waitForPictures()
+        rule.onNodeWithContentDescriptionCompat("Crop")
+        waitForPictures()
+        // Drag the top-left corner in by a quarter of the picture.
+        val loc = IntArray(2); rule.runOnUiThread { v.getLocationInWindow(loc) }
+        val sx = v.pageToViewX(200f) + loc[0]; val sy = v.pageToViewY(300f) + loc[1]
+        val ex = v.pageToViewX(350f) + loc[0]; val ey = v.pageToViewY(400f) + loc[1]
+        rule.onRoot().performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(sx, sy)); repeat(10) { k -> moveTo(androidx.compose.ui.geometry.Offset(sx + (ex - sx) * (k + 1) / 10, sy + (ey - sy) * (k + 1) / 10)) }; up()
+        }
+        snap("95_crop")
+        click("Done")
+        waitForPictures()
+        snap("96_cropped")
+        val cropped = runBlocking { kotlinx.coroutines.delay(1500); app.repo.load(nbId) }!!.pages[0].images[0]
+        val c = cropped.crop!!
+        assert(kotlin.math.abs(c[0] - 0.25f) < 0.03f && kotlin.math.abs(c[1] - 0.25f) < 0.03f && c[2] == 1f && c[3] == 1f) { "crop $c" }
+        assert(kotlin.math.abs(cropped.x - 350f) < 12f && kotlin.math.abs(cropped.w - 450f) < 12f) { "box $cropped" }
     }
 
     @Test fun studySettings() {

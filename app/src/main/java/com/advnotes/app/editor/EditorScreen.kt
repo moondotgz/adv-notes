@@ -60,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ShowChart
@@ -211,6 +212,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     }
     var graphReq by remember { mutableStateOf<Pair<Bitmap, RectF>?>(null) }
     var linkAt by remember { mutableStateOf<RectF?>(null) }
+    var cropping by remember { mutableStateOf<Pair<Int, com.advnotes.app.model.ImageBox>?>(null) }   // slot, picture
     /** Opens a page: in this notebook by switching page, in another by opening that notebook on it. */
     fun goToPage(nbId: String, pageId: String) {
         val book = vm.ui.value.notebook ?: return
@@ -562,7 +564,18 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                             TextBoxEditor(e, v, boxW, onChange = { textEdit = it; lastTextSize = it.size; lastTextFont = it.font }, onDone = { finishText() })
                         }
                     }
-                    if (slot == activeSlot) selInfo?.let { s ->
+                    cropping?.takeIf { it.first == slot }?.let { (_, im) ->
+                        val v = canvases[slot]
+                        if (v != null && nb != null) {
+                            viewportTick
+                            CropOverlay(im, nb.id, v, onDone = { cropped ->
+                                v.clearSelection()
+                                vm.commit(v.page.copy(images = v.page.images.map { if (it.id == cropped.id) cropped else it }))
+                                cropping = null
+                            }, onCancel = { cropping = null })
+                        }
+                    }
+                    if (slot == activeSlot && cropping == null) selInfo?.let { s ->
                         val density = LocalDensity.current
                         val barH = with(density) { 52.dp.toPx() }
                         val barW = with(density) { (if (s.count > 0) 448 else 268).dp.toPx() }
@@ -598,6 +611,10 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                                 graphReq = img to graphPlacement(sel, RectF(0f, 0f, com.advnotes.app.model.PAGE_WIDTH, page.height))
                             },
                             onLink = { linkAt = canvas?.selectionBoundsPage() },
+                            onCrop = canvas?.let { v ->
+                                val one = v.selectedImages().singleOrNull()
+                                if (one != null && v.selectedStrokes().isEmpty() && v.selectedTexts().isEmpty()) ({ cropping = activeSlot to one }) else null
+                            },
                             onDuplicate = { canvas?.duplicateSelection() },
                             onColor = { canvas?.recolorSelection(it) },
                             onDelete = { canvas?.deleteSelection() },
@@ -984,6 +1001,8 @@ private fun SelectionBar(
     onHomework: (() -> Unit)?,
     onGraph: (() -> Unit)?,
     onLink: () -> Unit,
+    /** Shown when exactly one picture is selected. */
+    onCrop: (() -> Unit)?,
     onDuplicate: () -> Unit,
     onColor: (Int) -> Unit,
     onDelete: () -> Unit,
@@ -997,6 +1016,7 @@ private fun SelectionBar(
             }
             TextButton(onClick = onToText) { Text(tr("To text")) }
             if (canEditText) IconButton(onClick = onEditText) { Icon(Icons.Default.Edit, tr("Edit text")) }
+            if (onCrop != null) IconButton(onClick = onCrop) { Icon(Icons.Default.Crop, tr("Crop")) }
             if (hasItems) IconButton(onClick = onDuplicate) { Icon(Icons.Default.ContentCopy, tr("Duplicate")) }
             if (hasItems) Box {
                 IconButton(onClick = { colors = true }) { Icon(Icons.Default.Palette, tr("Colour")) }

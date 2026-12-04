@@ -1137,6 +1137,11 @@ class InkCanvasView(context: Context) : View(context) {
     }
 
     /** Selected pen/highlighter strokes in drawing order (for handwriting recognition). */
+    fun selectedImages(): List<com.advnotes.app.model.ImageBox> {
+        val sel = selection ?: return emptyList()
+        return page.images.filter { it.id in sel.imageIds }
+    }
+
     fun selectedTexts(): List<TextBox> {
         val sel = selection ?: return emptyList()
         return page.texts.filter { it.id in sel.textIds }

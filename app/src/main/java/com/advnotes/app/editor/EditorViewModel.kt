@@ -117,6 +117,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         refreshUndoFlags()
     }
 
+    /** Replaces a picture on the current page (e.g. after cropping). */
+    fun updateImage(im: com.advnotes.app.model.ImageBox) {
+        val p = currentPage ?: return
+        commit(p.copy(images = p.images.map { if (it.id == im.id) im else it }))
+    }
+
     /** Adds a link chip to the current page. */
     fun addLink(l: com.advnotes.app.model.PageLink) { val p = currentPage ?: return; commit(p.copy(links = p.links + l)) }
     fun removeLink(id: String) { val p = currentPage ?: return; commit(p.copy(links = p.links.filter { it.id != id })) }

@@ -114,8 +114,21 @@ data class ImageBox(
     val y: Float,
     val w: Float,
     val h: Float,
+    /**
+     * The part of the picture shown, as fractions of its width/height: [left, top, right, bottom].
+     * null shows all of it. The file is never changed, so a crop can be undone or widened later.
+     */
+    val crop: List<Float>? = null,
 ) {
     fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+
+    /** The whole (uncropped) picture's rectangle on the page. */
+    fun fullRect(): android.graphics.RectF {
+        val c = crop ?: return android.graphics.RectF(x, y, x + w, y + h)
+        val fw = w / (c[2] - c[0]).coerceAtLeast(0.01f); val fh = h / (c[3] - c[1]).coerceAtLeast(0.01f)
+        val l = x - c[0] * fw; val t = y - c[1] * fh
+        return android.graphics.RectF(l, t, l + fw, t + fh)
+    }
 }
 
 @Serializable

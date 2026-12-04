@@ -118,7 +118,11 @@ class StrokeRenderer(var pressureCurve: Float = 1f) {
     /** Draws a placed picture, or a grey box while it is still loading. */
     fun drawImage(canvas: Canvas, im: com.advnotes.app.model.ImageBox, bmp: Bitmap?) {
         val r = android.graphics.RectF(im.x, im.y, im.x + im.w, im.y + im.h)
-        if (bmp != null) canvas.drawBitmap(bmp, null, r, bmpPaint) else canvas.drawRect(r, imgPlaceholder)
+        val c = im.crop
+        val src = if (bmp != null && c != null && c.size == 4)
+            android.graphics.Rect((c[0] * bmp.width).toInt(), (c[1] * bmp.height).toInt(), (c[2] * bmp.width).toInt(), (c[3] * bmp.height).toInt())
+        else null
+        if (bmp != null) canvas.drawBitmap(bmp, src, r, bmpPaint) else canvas.drawRect(r, imgPlaceholder)
     }
 
     private fun centerline(s: Stroke): Path {
