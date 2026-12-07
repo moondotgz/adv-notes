@@ -1,5 +1,6 @@
 package com.advnotes.app.tools
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.collectAsState
 import com.advnotes.app.ui.apply
 import com.advnotes.app.i18n.tr
@@ -299,16 +300,16 @@ Be concise unless asked for detail."""
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.widthIn(max = 520.dp).combinedClickable(onClick = {}, onLongClick = { if (!user) menu = true }),
+                    modifier = Modifier.widthIn(max = 520.dp).combinedClickable(onLongClickLabel = if (user) null else tr("More"), onClick = {}, onLongClick = { if (!user) menu = true }),
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         if (attached != null) Text("📎 " + attached.split("+").joinToString(" + ") { if (it == "page") "visible page" else it },
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (user) Text(text) else SelectionContainer { Text(text) }
                         if (!user) Row {
-                            Text(tr("Write on page"), Modifier.combinedClickable(onClick = onInsert).padding(top = 6.dp, end = 12.dp),
+                            Text(tr("Write on page"), Modifier.combinedClickable(role = Role.Button, onClick = onInsert).padding(top = 6.dp, end = 12.dp),
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                            Text(tr("Copy"), Modifier.combinedClickable(onClick = onCopy).padding(top = 6.dp),
+                            Text(tr("Copy"), Modifier.combinedClickable(role = Role.Button, onClick = onCopy).padding(top = 6.dp),
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         }
                     }

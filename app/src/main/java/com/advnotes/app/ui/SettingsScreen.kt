@@ -1,5 +1,10 @@
 package com.advnotes.app.ui
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -178,10 +183,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
                 FieldLabel(tr("Font"))
                 APP_FONTS.forEach { (key, name, family) ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { app.settings.update { it.copy(appFont = key) } }.padding(vertical = 2.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(s.appFont == key, role = Role.RadioButton) { app.settings.update { it.copy(appFont = key) } }.padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(s.appFont == key, { app.settings.update { it.copy(appFont = key) } })
+                        RadioButton(s.appFont == key, null)
                         Text(tr(name), fontFamily = family, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -200,7 +205,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
                     Text(tr("Light"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Slider(
                         s.pressureCurve, { v -> app.settings.update { it.copy(pressureCurve = v) } },
-                        valueRange = 0.4f..2.5f, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                        valueRange = 0.4f..2.5f, modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                            .semantics { contentDescription = tr("Pressure response") },
                     )
                     Text(tr("Firm"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -318,22 +324,22 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun RadioRow(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(selected, enabled = enabled, onClick = onClick).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected, onClick, enabled = enabled)
+        RadioButton(selected, null, enabled = enabled)
         Text(label, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
     }
 }
 
 @Composable
 internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked, onChange)
+        Switch(checked, null)
     }
 }
 
@@ -551,6 +557,7 @@ private fun LocalModelsConfig() {
     Text(tr("CPU threads: {0}", s.localThreads))
     Slider(
         s.localThreads.toFloat(), { v -> app.settings.update { it.copy(localThreads = v.toInt()) } },
+        Modifier.semantics { contentDescription = tr("CPU threads") },
         valueRange = 1f..8f, steps = 6,
     )
     confirmDelete?.let { m ->
@@ -773,7 +780,7 @@ private fun HuggingFaceSearch() {
     if (!loading && error == null && results.isEmpty()) Text(tr("No GGUF models found."), style = MaterialTheme.typography.bodySmall)
     (if (showAll) results else results.take(8)).forEach { r ->
         Row(
-            Modifier.fillMaxWidth().selectable(false, onClick = { picked = r.id }).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { picked = r.id }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -966,12 +973,12 @@ private fun EditorThemeSwatch(t: EditorTheme, selected: Boolean, isDarkNow: Bool
     Column(
         Modifier.width(104.dp).clip(shape)
             .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-            .background(androidx.compose.ui.graphics.Color(v.bg)).clickable(onClick = onClick).padding(10.dp),
+            .background(androidx.compose.ui.graphics.Color(v.bg)).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(v.primary, v.secondary, v.tertiary).forEach { c ->
-                Box(Modifier.size(16.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(c)))
+                Box(Modifier.size(16.dp).clearAndSetSemantics {}.clip(CircleShape).background(androidx.compose.ui.graphics.Color(c)))
             }
         }
         Text(t.name, color = androidx.compose.ui.graphics.Color(v.fg), style = MaterialTheme.typography.labelLarge, maxLines = 1)

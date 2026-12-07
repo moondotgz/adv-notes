@@ -1,5 +1,10 @@
 package com.advnotes.app.ui
 
+import com.advnotes.app.i18n.tr
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +50,8 @@ fun ColorDot(color: Int, selected: Boolean, size: Dp = 30.dp, onClick: () -> Uni
             .size(size)
             .clip(CircleShape)
             .border(if (selected) 3.dp else 1.dp, ring, CircleShape)
-            .clickable(onClick = onClick)
+            .selectable(selected, onClick = onClick, role = Role.RadioButton)
+            .semantics { contentDescription = colorDescription(color) }
     ) {
         Canvas(Modifier.size(size)) {
             drawCircle(Color(0xFFFFFFFF), radius = this.size.minDimension / 2 - 4.dp.toPx())
@@ -61,3 +67,9 @@ val PEN_COLORS = listOf(
 val HIGHLIGHTER_COLORS = listOf(
     0x66FFE14D, 0x6656E39F, 0x66FF7EB6, 0x6674C0FC, 0x66FFA94D, 0x66B197FC,
 ).map { it.toInt() }
+
+/** Spoken name for a colour swatch: "Colour #RRGGBB" (plus "see-through" when it has alpha). */
+fun colorDescription(color: Int): String {
+    val hex = "#%06X".format(color and 0xFFFFFF)
+    return if ((color ushr 24) < 0xFF) tr("Colour {0}, see-through", hex) else tr("Colour {0}", hex)
+}

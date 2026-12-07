@@ -619,5 +619,17 @@
   "“{0}” will be deleted.": "“{0}” será excluído.",
   "− Row": "− Linha",
   "📎 Selection": "📎 Seleção",
-  "📎 Visible page": "📎 Página visível"
+  "📎 Visible page": "📎 Página visível",
+  "Colour {0}": "Cor {0}",
+  "Colour {0}, see-through": "Cor {0}, transparente",
+  "Thickness": "Espessura",
+  "Eraser size": "Tamanho da borracha",
+  "Go to page": "Ir para a página",
+  "Picked": "Selecionada",
+  "Not picked": "Não selecionada",
+  "Bookmarked in: {0}": "Favoritada em: {0}",
+  "CPU threads": "Threads da CPU",
+  "Enable {0}": "Ativar {0}",
+  "Remove {0}": "Remover {0}",
+  "Reuse": "Reutilizar"
 }

@@ -1,5 +1,6 @@
 package com.advnotes.app.tools.calculator
 
+import androidx.compose.ui.semantics.Role
 import com.advnotes.app.i18n.tr
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -340,7 +341,7 @@ private fun CalcMode(
                 Box {
                     Column(
                         Modifier.fillMaxWidth()
-                            .combinedClickable(onClick = { input = TextFieldValue(e.input, TextRange(e.input.length)); fresh = false }, onLongClick = { menu = true })
+                            .combinedClickable(onClickLabel = tr("Reuse"), onLongClickLabel = tr("More"), onClick = { input = TextFieldValue(e.input, TextRange(e.input.length)); fresh = false }, onLongClick = { menu = true })
                             .padding(vertical = 6.dp),
                     ) {
                         Text(CalcVisual(symbols).filter(AnnotatedString(e.input)).text.text, style = MaterialTheme.typography.bodyMedium,
@@ -541,7 +542,7 @@ private fun KeyCap(
     Box(
         modifier.height(LocalKeyHeight.current).clip(RoundedCornerShape(10.dp))
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
-            .combinedClickable(enabled = enabled, onClick = onClick),
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         // The SHIFT legend sits at the top; the main label is centred in the space below it,
         // so neither can push the other out of the key.
@@ -601,7 +602,7 @@ private fun CatalogDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CatalogRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick).padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

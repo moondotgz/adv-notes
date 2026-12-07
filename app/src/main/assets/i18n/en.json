@@ -618,5 +618,17 @@
   "“{0}” will be deleted.": "",
   "− Row": "",
   "📎 Selection": "",
-  "📎 Visible page": ""
+  "📎 Visible page": "",
+  "Colour {0}": "Colour {0}",
+  "Colour {0}, see-through": "Colour {0}, see-through",
+  "Thickness": "Thickness",
+  "Eraser size": "Eraser size",
+  "Go to page": "Go to page",
+  "Picked": "Picked",
+  "Not picked": "Not picked",
+  "Bookmarked in: {0}": "Bookmarked in: {0}",
+  "CPU threads": "CPU threads",
+  "Enable {0}": "Enable {0}",
+  "Remove {0}": "Remove {0}",
+  "Reuse": "Reuse"
 }

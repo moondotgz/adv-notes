@@ -1,5 +1,8 @@
 package com.advnotes.app.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -136,7 +139,7 @@ fun AiToolsSection() {
     if (servers.isEmpty()) Text(tr("None yet. Add one from the list, or by URL."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     servers.forEach { cfg ->
         val st = states[cfg.id]
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { scope.launch { McpHub.connect(cfg, force = true) } }.padding(vertical = 4.dp),
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = tr("Reconnect"), role = Role.Button) { scope.launch { McpHub.connect(cfg, force = true) } }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(cfg.name, style = MaterialTheme.typography.bodyLarge)
@@ -152,8 +155,8 @@ fun AiToolsSection() {
                 )
             }
             if (st is McpHub.State.Connecting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Switch(cfg.enabled, { McpHub.setEnabled(cfg.id, it) })
-            IconButton(onClick = { McpHub.remove(cfg.id) }) { Icon(Icons.Default.Delete, tr("Remove")) }
+            Switch(cfg.enabled, { McpHub.setEnabled(cfg.id, it) }, Modifier.semantics { contentDescription = tr("Enable {0}", cfg.name) })
+            IconButton(onClick = { McpHub.remove(cfg.id) }) { Icon(Icons.Default.Delete, tr("Remove {0}", cfg.name)) }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,11 @@
 package com.advnotes.app.editor
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import com.advnotes.app.i18n.tr
 import com.advnotes.app.i18n.trn
 
@@ -240,9 +246,13 @@ private fun PageItem(
                     if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     RoundedCornerShape(6.dp),
                 )
-                .clickable(onClick = onGo),
+                .clickable(onClickLabel = tr("Go to page"), role = Role.Button, onClick = onGo)
+                .semantics {
+                    this.selected = selected
+                    if (picked != null) stateDescription = if (picked) tr("Picked") else tr("Not picked")
+                },
         ) {
-            img?.let { Image(it, "Page ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+            img?.let { Image(it, tr("Page {0}", index + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
             IconButton(
                 onClick = onStar,
                 Modifier.align(Alignment.TopEnd).padding(3.dp).size(30.dp).background(Color.Black.copy(alpha = 0.38f), CircleShape),
@@ -265,7 +275,8 @@ private fun PageItem(
                 onClick = onDelete,
                 Modifier.align(Alignment.TopStart).padding(3.dp).size(30.dp).background(Color.Black.copy(alpha = 0.38f), CircleShape),
             ) { Icon(Icons.Default.Delete, tr("Delete page {0}", index + 1), Modifier.size(18.dp), tint = Color.White) }
-            if (groups.isNotEmpty()) Row(Modifier.align(Alignment.BottomStart).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (groups.isNotEmpty()) Row(Modifier.align(Alignment.BottomStart).padding(5.dp)
+                .semantics { contentDescription = tr("Bookmarked in: {0}", groups.joinToString(", ") { it.name }) }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 groups.forEach { g -> Box(Modifier.size(9.dp).background(Color(g.color), CircleShape).border(1.dp, Color.White, CircleShape)) }
             }
         }
@@ -284,8 +295,8 @@ private fun GroupChooser(nb: Notebook, page: Page, index: Int, vm: EditorViewMod
                 if (nb.groups.isEmpty()) Text(tr("Make a group first, like “Exam” or “To review”, then pages can be added to it."), style = MaterialTheme.typography.bodySmall)
                 nb.groups.forEach { g ->
                     val inGroup = nb.bookmarks.any { it.pageId == page.id && it.groupId == g.id }
-                    Row(Modifier.fillMaxWidth().clickable { vm.toggleBookmark(page.id, g.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(inGroup, { vm.toggleBookmark(page.id, g.id) })
+                    Row(Modifier.fillMaxWidth().toggleable(inGroup, role = Role.Checkbox) { vm.toggleBookmark(page.id, g.id) }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(inGroup, null)
                         Box(Modifier.size(10.dp).background(Color(g.color), CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Text(g.name)
