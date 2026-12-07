@@ -1,5 +1,10 @@
 package com.advnotes.app.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import com.advnotes.app.i18n.tr
 import com.advnotes.app.i18n.trn
 
@@ -313,7 +318,7 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        androidx.compose.material3.Switch(addPages, { addPages = it })
+                        androidx.compose.material3.Switch(addPages, { addPages = it }, Modifier.semantics { contentDescription = tr("Allow adding new pages") })
                     }
                     if (addPages) PaperPicker(paper) { paper = it }
                 }
@@ -363,7 +368,7 @@ private fun NotebookCard(nb: NotebookSummary, onClick: () -> Unit, onEdit: () ->
     val base = nb.cover
     val light = Color(androidx.core.graphics.ColorUtils.blendARGB(base, 0xFFFFFFFF.toInt(), 0.18f))
     val dark = Color(androidx.core.graphics.ColorUtils.blendARGB(base, 0xFF000000.toInt(), 0.28f))
-    Column(Modifier.clip(MaterialTheme.shapes.large).combinedClickable(onClick = onClick, onLongClick = { menu = true })) {
+    Column(Modifier.clip(MaterialTheme.shapes.large).combinedClickable(onClickLabel = tr("Open"), role = Role.Button, onLongClickLabel = tr("More"), onClick = onClick, onLongClick = { menu = true })) {
         Box {
             Box(
                 Modifier
@@ -505,12 +510,13 @@ fun PaperPicker(selected: PaperStyle, onPick: (PaperStyle) -> Unit) {
                         .clip(RoundedCornerShape(8.dp))
                         .background(border)
                         .padding(if (st == selected) 3.dp else 1.dp)
-                        .clickable { onPick(st) }
+                        .selectable(st == selected, role = Role.RadioButton) { onPick(st) }
+                        .semantics { contentDescription = st.label }
                 ) {
                     PaperPreview(st, PaperColor.WHITE, Modifier.fillMaxSize(), zoom = 3.2f)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(st.label, style = MaterialTheme.typography.labelSmall)
+                Text(st.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.clearAndSetSemantics {})
             }
         }
     }

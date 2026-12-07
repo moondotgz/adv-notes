@@ -1,5 +1,10 @@
 package com.advnotes.app.editor
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import com.advnotes.app.i18n.tr
 import com.advnotes.app.i18n.trn
 
@@ -365,7 +370,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                 navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 title = {
                     Row(
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = nb != null) { showRename = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = nb != null, onClickLabel = tr("Rename notebook"), role = Role.Button) { showRename = true }.padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -737,8 +742,8 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                         EditorViewModel.PaperScope.THIS_PAGE to tr("This page only"),
                         EditorViewModel.PaperScope.FROM_HERE to tr("This page and all after it (new pages too)"),
                     ).forEach { (k, label) ->
-                        Row(Modifier.fillMaxWidth().clickable { scopeSel = k }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(scopeSel == k, { scopeSel = k }); Text(label)
+                        Row(Modifier.fillMaxWidth().selectable(scopeSel == k, role = Role.RadioButton) { scopeSel = k }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(scopeSel == k, null); Text(label)
                         }
                     }
                 }
@@ -773,10 +778,10 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                 Column {
                     opts.forEach { (k, label) ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { app.settings.update { it.copy(pageNav = k) }; showNav = false },
+                            Modifier.fillMaxWidth().selectable(nav == k, role = Role.RadioButton) { app.settings.update { it.copy(pageNav = k) }; showNav = false },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(nav == k, { app.settings.update { it.copy(pageNav = k) }; showNav = false })
+                            RadioButton(nav == k, null)
                             Text(label, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -1004,7 +1009,7 @@ private fun ToolOptionsPopup(expanded: Boolean, tool: ToolState, onChange: (Tool
                 when (tool.tool) {
                     Tool.PEN, Tool.LINE, Tool.SHAPE, Tool.TEXT -> {
                         Text("Thickness: ${"%.1f".format(tool.penWidth)}")
-                        Slider(tool.penWidth, { onChange(tool.copy(penWidth = it)) }, valueRange = 1f..20f)
+                        Slider(tool.penWidth, { onChange(tool.copy(penWidth = it)) }, Modifier.semantics { contentDescription = tr("Thickness") }, valueRange = 1f..20f)
                         if (tool.tool == Tool.PEN) Text(
                             tr("Tip: draw a line or shape and hold the pen still for a moment to snap it to a perfect shape."),
                             style = MaterialTheme.typography.bodySmall,
@@ -1012,15 +1017,15 @@ private fun ToolOptionsPopup(expanded: Boolean, tool: ToolState, onChange: (Tool
                     }
                     Tool.HIGHLIGHTER -> {
                         Text(tr("Thickness: {0}", tool.hlWidth.roundToInt()))
-                        Slider(tool.hlWidth, { onChange(tool.copy(hlWidth = it)) }, valueRange = 8f..60f)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(tool.hlWidth, { onChange(tool.copy(hlWidth = it)) }, Modifier.semantics { contentDescription = tr("Thickness") }, valueRange = 8f..60f)
+                        Row(Modifier.toggleable(tool.hlStraight, role = Role.Switch) { onChange(tool.copy(hlStraight = it)) }, verticalAlignment = Alignment.CenterVertically) {
                             Text(tr("Always straight lines"), Modifier.weight(1f))
-                            Switch(tool.hlStraight, { onChange(tool.copy(hlStraight = it)) })
+                            Switch(tool.hlStraight, null)
                         }
                     }
                     Tool.ERASER -> {
                         Text(tr("Size: {0} px", tool.eraserSize.roundToInt()))
-                        Slider(tool.eraserSize, { onChange(tool.copy(eraserSize = it)) }, valueRange = 8f..120f)
+                        Slider(tool.eraserSize, { onChange(tool.copy(eraserSize = it)) }, Modifier.semantics { contentDescription = tr("Eraser size") }, valueRange = 8f..120f)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             EraserMode.entries.forEach { m ->
                                 FilterChip(m == tool.eraserMode, { onChange(tool.copy(eraserMode = m)) },
