@@ -87,8 +87,9 @@ class StrokeRenderer(var pressureCurve: Float = 1f) {
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     /**
-     * Draws a whole page (paper, imported background, highlighters underneath, ink, text).
-     * Canvas in page units.
+     * Draws a whole page (paper, imported background, highlighters underneath, ink, text,
+     * audio player cards on top). Canvas in page units. [audioCards] is false for the live
+     * canvas, which draws its cards every frame with the playback progress.
      */
     fun drawPage(
         canvas: Canvas,
@@ -99,6 +100,7 @@ class StrokeRenderer(var pressureCurve: Float = 1f) {
         drawPaper: Boolean = true,
         background: Bitmap? = null,
         images: (com.advnotes.app.model.ImageBox) -> Bitmap? = { null },
+        audioCards: Boolean = true,
     ) {
         if (drawPaper) PaperRenderer.draw(canvas, page.paper ?: paper, color, page.height)
         if (background != null) {
@@ -111,6 +113,7 @@ class StrokeRenderer(var pressureCurve: Float = 1f) {
         for (s in page.strokes) if (s.kind == InkKind.HIGHLIGHTER && s.id !in exclude) draw(canvas, s)
         for (s in page.strokes) if (s.kind == InkKind.PEN && s.id !in exclude) draw(canvas, s)
         for (t in page.texts) if (t.id !in exclude) drawText(canvas, t)
+        if (audioCards) for (ab in page.audios) if (ab.id !in exclude) AudioCards.draw(canvas, ab, dark = color.dark)
     }
 
     private val imgPlaceholder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22808080 }

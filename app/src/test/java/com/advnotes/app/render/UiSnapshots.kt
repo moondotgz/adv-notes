@@ -6,6 +6,8 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -621,6 +623,85 @@ class UiSnapshots {
         val pasted = run { settle(); runBlocking { app.repo.load(nbId) } }!!
         assert(pasted.pages[0].strokes.size == 1 && pasted.pages[0].strokes[0].x(0) == 200f) { "page 1 after paste: ${pasted.pages[0].strokes}" }
         com.advnotes.app.editor.InkClipboard.clip = null
+    }
+
+    /** A recorded class placed on the page as a player: the card is drawn, tapping play starts it, lasso-tapping selects it. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun audioPlayer() {
+        val app = AdvNotesApp.instance
+        val nbId = com.advnotes.app.model.newId()
+        // The clip's bytes don't matter here: MediaPlayer is shadowed, the card only needs the file to exist.
+        app.repo.assetFile(nbId, "rec-lesson.m4a").apply { parentFile?.mkdirs() }.writeBytes(ByteArray(2048))
+        runBlocking {
+            app.repo.save(Notebook(id = nbId, title = "Audio", paper = PaperStyle.NARROW_GRID,
+                pages = listOf(com.advnotes.app.model.Page(
+                    strokes = listOf(com.advnotes.app.model.Stroke(color = 0xFF2D4BD8.toInt(), width = 4f,
+                        pts = floatArrayOf(150f, 300f, 1f, 500f, 350f, 1f, 800f, 280f, 1f))),
+                    audios = listOf(com.advnotes.app.model.AudioBox(id = "rec1", asset = "rec-lesson.m4a",
+                        x = 120f, y = 860f, w = 420f, h = 84f, title = "Forces · lesson 12", durationMs = 754_000)),
+                ))))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Audio").performClick()
+        rule.waitForIdle()
+        val v = rule.runOnUiThread { findCanvas(rule.activity.window.decorView)!! }
+        snap("99_audio_player")
+
+        // The shadowed MediaPlayer needs the clip registered before it can be "played".
+        val info = org.robolectric.shadows.ShadowMediaPlayer.MediaInfo()
+        info.duration = 754_000
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(app.repo.assetFile(nbId, "rec-lesson.m4a").path), info)
+
+        // Tap the play button: playback starts (shadowed MediaPlayer), the card shows the pause icon.
+        val card = v.page.audios.single()
+        val play = rule.runOnUiThread { com.advnotes.app.ink.AudioCards.playRect(card) }
+        // The card's layout: the button sits inside the card on its left, the track right of it.
+        assert(play.left >= card.x && play.right <= card.x + card.w && play.top >= card.y && play.bottom <= card.y + card.h) { "play button inside the card: $play" }
+        val track = rule.runOnUiThread { com.advnotes.app.ink.AudioCards.trackHitRect(card)!! }
+        assert(track.left > play.right && track.right < card.x + card.w) { "track between the button and the card edge: $track" }
+        val px = rule.runOnUiThread { v.pageToViewX(play.centerX()) }
+        val py = rule.runOnUiThread { v.pageToViewY(play.centerY()) }
+        pen(v, listOf(px to py, px + 1f to py), { 0.5f })
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS)
+        rule.waitForIdle()
+        assertEquals("rec1", rule.runOnUiThread { v.playingAudio })
+        assertEquals("a tap on the card must not draw ink", 1, v.page.strokes.size)
+        snap("99_audio_playing")
+
+        // Lasso-tap the card body (not a control) to select it: the selection bar appears.
+        rule.onNodeWithContentDescriptionCompat("Lasso")
+        val tx = rule.runOnUiThread { v.pageToViewX(300f) }
+        val ty = rule.runOnUiThread { v.pageToViewY(880f) }
+        pen(v, listOf(tx to ty, tx + 1f to ty), { 0.5f })
+        rule.waitForIdle()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("More actions")).assertExists()
+        snap("99_audio_selected")
+    }
+
+    /** While recording, a swipe down must not hide the sheet (it holds the only Stop button). */
+    @Test fun recordingSheetStaysOpen() {
+        val app = AdvNotesApp.instance
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        runBlocking { app.repo.save(Notebook(title = "Rec", pages = listOf(com.advnotes.app.model.Page()))) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Rec").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescriptionCompat("Record class audio")
+        rule.mainClock.autoAdvance = false // the pulsing dot never lets Compose go idle
+        rule.onNodeWithText("Start recording").performClick()
+        rule.mainClock.advanceTimeBy(1000)
+        assert(com.advnotes.app.editor.ClassRecorder.recording)
+        assertEquals(com.advnotes.app.editor.RecordingService::class.java.name,
+            org.robolectric.Shadows.shadowOf(app).nextStartedService.component!!.className)
+        rule.onNodeWithText("Recording").performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 150f)) }; up() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithText("Stop and place on page").assertIsDisplayed()
+        rule.onNodeWithText("Discard").performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assert(!com.advnotes.app.editor.ClassRecorder.recording)
     }
 
     @Test fun studySettings() {

@@ -101,7 +101,16 @@ class InkLogicTest {
         val nb = Notebook(
             title = "Calc",
             paper = PaperStyle.OXFORD,
-            pages = listOf(Page(strokes = listOf(stroke(1f, 2f, 3f, 4f)), texts = listOf(TextBox(x = 1f, y = 2f, width = 100f, text = "x = 2")))),
+            pages = listOf(Page(
+                strokes = listOf(stroke(1f, 2f, 3f, 4f)),
+                texts = listOf(TextBox(x = 1f, y = 2f, width = 100f, text = "x = 2")),
+                audios = listOf(
+                    com.advnotes.app.model.AudioBox(
+                        asset = "rec-abc.m4a", x = 10f, y = 20f, w = 420f, h = 84f,
+                        title = "Physics · 8 Dec", durationMs = 754_000, recordedAt = 1234,
+                    )
+                ),
+            )),
         )
         val json = AppJson.encodeToString(Notebook.serializer(), nb)
         val back = AppJson.decodeFromString(Notebook.serializer(), json)
@@ -111,5 +120,21 @@ class InkLogicTest {
         assertEquals(4f, back.pages[0].strokes[0].y(1), 0f)
         assertEquals("x = 2", back.pages[0].texts[0].text)
         assertNotNull(back.pages[0].id)
+        val ab = back.pages[0].audios.single()
+        assertEquals("rec-abc.m4a", ab.asset)
+        assertEquals("Physics · 8 Dec", ab.title)
+        assertEquals(754_000L, ab.durationMs)
+        assertEquals(1234L, ab.recordedAt)
+        assertEquals(420f, ab.w, 0f)
+    }
+
+    /** Card geometry itself needs real RectF, so it is checked in the Robolectric audioPlayer test; here the pure parts. */
+    @Test fun audioCardTimes() {
+        val ab = com.advnotes.app.model.AudioBox(asset = "rec-x.m4a", x = 100f, y = 200f, w = 420f, h = 84f, durationMs = 65_000)
+        // No known length: no track to seek on.
+        assertNull(com.advnotes.app.ink.AudioCards.trackHitRect(ab.copy(durationMs = 0)))
+        assertEquals("1:05", com.advnotes.app.ink.AudioCards.fmt(65_000))
+        assertEquals("1:00:05", com.advnotes.app.ink.AudioCards.fmt(3_605_000))
+        assertEquals("0:00", com.advnotes.app.ink.AudioCards.fmt(0))
     }
 }

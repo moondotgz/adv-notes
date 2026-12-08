@@ -24,16 +24,17 @@ import com.advnotes.app.model.Notebook
 import com.advnotes.app.model.Stroke
 import com.advnotes.app.model.TextBox
 
-/** A lasso selection copied or cut: ink, text and pictures, with where it came from. */
+/** A lasso selection copied or cut: ink, text, pictures and audio cards, with where it came from. */
 data class Clip(
     val strokes: List<Stroke>,
     val texts: List<TextBox>,
     val images: List<ImageBox>,
     val notebookId: String,
     val pageId: String,
+    val audios: List<com.advnotes.app.model.AudioBox> = emptyList(),
 ) {
-    val isEmpty get() = strokes.isEmpty() && texts.isEmpty() && images.isEmpty()
-    val count get() = strokes.size + texts.size + images.size
+    val isEmpty get() = strokes.isEmpty() && texts.isEmpty() && images.isEmpty() && audios.isEmpty()
+    val count get() = strokes.size + texts.size + images.size + audios.size
 }
 
 /** The app's own clipboard for page items; it lasts until the app closes and works across notebooks. */

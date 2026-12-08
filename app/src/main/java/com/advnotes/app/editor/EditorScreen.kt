@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.clip
@@ -223,6 +224,8 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     var linkAt by remember { mutableStateOf<RectF?>(null) }
     val canvases = remember { arrayOfNulls<InkCanvasView>(2) }
     var moving by remember { mutableStateOf<Clip?>(null) }
+    // Reopened at once if this notebook is still being recorded (the screen was rebuilt).
+    var audioSheet by remember { mutableStateOf(ClassRecorder.notebookId == notebookId) }
     /** Pastes [clip] onto page [index]; same place when it comes from another page, nudged when pasted on its own page. */
     fun pasteOnto(clip: Clip, index: Int) {
         val book = vm.ui.value.notebook ?: return
@@ -463,6 +466,7 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                 tool, onChange = vm::setTool, dock = dock, grip = grip,
                 canUndo = ui.canUndo, canRedo = ui.canRedo, onUndo = vm::undo, onRedo = vm::redo,
                 onImage = { imageLauncher.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRecord = { audioSheet = true },
             )
         }
         val panelGrip: @Composable () -> Unit = {
@@ -824,6 +828,20 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     graphReq?.let { (img, rect) ->
         GraphDialog(img, onResult = { bmp -> vm.insertImage(rect, { id -> if (id != null) canvas?.pendingSelectImage = id }) { bmp } }) { graphReq = null }
     }
+    if (audioSheet && nb != null) {
+        RecordingSheet(
+            notebookId = nb.id,
+            defaultTitle = remember { java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) },
+            onDismiss = { audioSheet = false },
+            onReady = { res ->
+                audioSheet = false
+                val v = canvas
+                if (v != null) vm.insertAudio(res.asset, res.title, res.durationMs, v.visiblePageRect()) { id ->
+                    if (id != null) canvas?.pendingSelectAudio = id
+                }
+            },
+        )
+    }
     hwRequest?.let { req ->
         HandwritingSheet(
             req = req,
@@ -894,6 +912,7 @@ private fun ToolBar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onImage: () -> Unit,
+    onRecord: () -> Unit,
 ) {
     val vertical = dock == Dock.LEFT || dock == Dock.RIGHT
     // "tool" = options popped out from the selected tool's icon, "tune" = from the options button
@@ -917,6 +936,7 @@ private fun ToolBar(
         T(Icons.Default.Category, tr("Shapes"), Tool.SHAPE)
         T(Icons.Default.TextFields, tr("Text"), Tool.TEXT)
         IconButton(onClick = onImage) { Icon(Icons.Default.AddPhotoAlternate, tr("Insert image")) }
+        IconButton(onClick = onRecord) { Icon(Icons.Default.Mic, tr("Record class audio")) }
         if (vertical) HorizontalDivider(Modifier.width(32.dp).padding(vertical = 6.dp))
         else VerticalDivider(Modifier.height(32.dp).padding(horizontal = 6.dp))
         when (tool.tool) {

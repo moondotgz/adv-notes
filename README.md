@@ -36,6 +36,8 @@ On a tablet: two pages side by side with a picture placed on the page, tool opti
 - Paper styles: Plain, Narrow grid (5 mm), Grid (7 mm), Dotted, **Oxford** (7 mm ruling, header band, red margin), College ruled, Wide ruled, Cornell, Isometric. Paper colours: white, cream, mint and dark. You can set the style per notebook or per page.
 - Multiple pages, PDF export / share.
 
+**Class recordings.** The 🎤 button in the toolbar records the lesson with the microphone — or picks an audio file from the device. The clip lands on the page as a player card: tap ▶ to listen, tap the progress bar to seek, and the lasso moves, duplicates, copies or deletes it. Recordings live with the notebook and sync to Drive like imported PDFs and images.
+
 **Import from other apps** (library ⇪ button, or *Insert pages from file…* inside a notebook)
 - **Samsung Notes** `.sdocx`: handwriting comes in as real, editable strokes with their colour, pen size and pressure, plus shapes and lines (Share → *Samsung Notes file* in Samsung Notes). The format is undocumented; the decoder follows the reverse-engineered descriptions in [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format) (MIT) and the format facts documented by [twangodev/sdocx](https://github.com/twangodev/sdocx). Typed text, images and audio are skipped; export to PDF from Samsung Notes if you need those. Pen *types* (fountain pen, brush, pencil texture) become a normal pen.
 - **PDF** (also how GoodNotes, Notability, OneNote and Samsung Notes export): every page becomes a page you can write on. Circle printed text with the lasso and *Solve* or *To text* works on it.

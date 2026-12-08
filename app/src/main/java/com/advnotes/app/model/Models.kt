@@ -131,6 +131,28 @@ data class ImageBox(
     }
 }
 
+/**
+ * A recorded (or imported) audio clip placed on the page as a player card; [asset] is a file in the
+ * notebook's asset folder. Coordinates in page units, like [ImageBox].
+ */
+@Serializable
+data class AudioBox(
+    val id: String = newId(),
+    val asset: String,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    /** Shown on the card, e.g. "Physics · 8 Dec 14:03". */
+    val title: String = "",
+    /** Length of the clip in milliseconds (0 when unknown). */
+    val durationMs: Long = 0,
+    /** When the clip was recorded or imported. */
+    val recordedAt: Long = 0,
+) {
+    fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+}
+
 @Serializable
 data class Page(
     val id: String = newId(),
@@ -143,6 +165,8 @@ data class Page(
     val background: PageBackground? = null,
     /** Pictures placed on the page, drawn above the paper/background and below the ink. */
     val images: List<ImageBox> = emptyList(),
+    /** Audio player cards placed on the page (recorded classes), drawn above everything. */
+    val audios: List<AudioBox> = emptyList(),
     /** Links to other pages, shown as small 🔗 chips; tapping one opens the page. */
     val links: List<PageLink> = emptyList(),
 )

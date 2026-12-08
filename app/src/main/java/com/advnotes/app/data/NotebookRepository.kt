@@ -48,7 +48,7 @@ class NotebookRepository(context: Context) {
     private fun file(id: String) = File(dir, "$id.json")
     private val assetRoot = File(context.filesDir, "assets").apply { mkdirs() }
 
-    /** Folder holding a notebook's imported files (PDFs, images). */
+    /** Folder holding a notebook's imported files (PDFs, images) and audio recordings. */
     fun assetDir(notebookId: String) = File(assetRoot, notebookId)
     fun assetFile(notebookId: String, name: String) = File(assetDir(notebookId), name)
 

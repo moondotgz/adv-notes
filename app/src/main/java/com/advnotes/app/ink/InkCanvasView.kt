@@ -121,9 +121,12 @@ class InkCanvasView(context: Context) : View(context) {
     var page: Page = Page()
         set(value) {
             if (value === field) return
+            val switched = field.id != value.id
             field = value
             // A page coming from outside (undo/redo, page switch) invalidates the selection box.
             if (!committing) clearSelection()
+            // Stop a playing card when its page is left or the card is deleted.
+            if (switched || (playingAudioId != null && value.audios.none { it.id == playingAudioId })) stopAudio()
             pendingSelectImage?.let { id ->
                 if (value.images.any { it.id == id }) { pendingSelectImage = null; post { setSelection(emptySet(), emptySet(), setOf(id)) } }
             }
@@ -131,7 +134,11 @@ class InkCanvasView(context: Context) : View(context) {
                 val st = value.strokes.filter { it.id in ids }.map { it.id }.toSet()
                 val tx = value.texts.filter { it.id in ids }.map { it.id }.toSet()
                 val im = value.images.filter { it.id in ids }.map { it.id }.toSet()
-                if (st.isNotEmpty() || tx.isNotEmpty() || im.isNotEmpty()) { pendingSelect = null; post { setSelection(st, tx, im) } }
+                val au = value.audios.filter { it.id in ids }.map { it.id }.toSet()
+                if (st.isNotEmpty() || tx.isNotEmpty() || im.isNotEmpty() || au.isNotEmpty()) { pendingSelect = null; post { setSelection(st, tx, im, au) } }
+            }
+            pendingSelectAudio?.let { id ->
+                if (value.audios.any { it.id == id }) { pendingSelectAudio = null; post { setSelection(emptySet(), emptySet(), emptySet(), setOf(id)) } }
             }
             layerDirty = true
             invalidate()
@@ -247,13 +254,40 @@ class InkCanvasView(context: Context) : View(context) {
     private var lastEX = 0f; private var lastEY = 0f
 
     // selection
-    private class Selection(val strokeIds: Set<String>, val textIds: Set<String>, val bounds: RectF, val imageIds: Set<String> = emptySet()) {
-        val ids get() = strokeIds + textIds + imageIds
+    private class Selection(val strokeIds: Set<String>, val textIds: Set<String>, val bounds: RectF, val imageIds: Set<String> = emptySet(), val audioIds: Set<String> = emptySet()) {
+        val ids get() = strokeIds + textIds + imageIds + audioIds
     }
     /** Image to select as soon as a page containing it arrives (right after inserting one). */
     var pendingSelectImage: String? = null
+    /** Audio card to select as soon as a page containing it arrives (right after placing one). */
+    var pendingSelectAudio: String? = null
     private var selection: Selection? = null
     private var selDx = 0f; private var selDy = 0f; private var selScale = 1f
+
+    // ---- audio player cards ----
+    /** Hit areas of the cards drawn last frame: the whole card plus its play button and track. */
+    private class AudioHit(val box: com.advnotes.app.model.AudioBox, val play: RectF, val track: RectF?)
+    private var audioHits: List<AudioHit> = emptyList()
+    private var audioGesture = false
+    private var audioDownOnTrack = false
+    private var audioDownHit: AudioHit? = null
+    private var audioDownX = 0f; private var audioDownY = 0f; private var audioDownTime = 0L
+    private var player: android.media.MediaPlayer? = null
+    private var playingAudioId: String? = null
+    /** The audio card loaded in the player right now, or null (tests and overlays read it). */
+    val playingAudio: String? get() = playingAudioId
+    private var audioPaused = false
+    private var audioPosMs = 0L
+    private var audioDurMs = 0L
+    private val audioTick: Runnable = Runnable {
+        val p = player
+        if (p != null && playingAudioId != null && !audioPaused) {
+            audioPosMs = p.currentPosition.toLong().coerceAtMost(if (audioDurMs > 0) audioDurMs else Long.MAX_VALUE)
+            if (audioDurMs <= 0) audioDurMs = p.duration.toLong().coerceAtLeast(0)
+            invalidate()
+            handler.postDelayed(audioTick, 250)
+        }
+    }
 
     // navigation
     private var navCx = 0f; private var navCy = 0f; private var navSpan = 0f
@@ -353,7 +387,8 @@ class InkCanvasView(context: Context) : View(context) {
         val sh = 3f / scale
         c.drawRect(sh, sh * 2, PAGE_WIDTH + sh, page.height + sh * 2, shadowPaint)
         c.clipRect(0f, 0f, PAGE_WIDTH, page.height)
-        renderer.drawPage(c, pageToDraw, paperStyle, paperColor, excluded(), background = backgroundBitmap(), images = liveImages)
+        // Audio cards are not baked into the layer: they are drawn live every frame (progress).
+        renderer.drawPage(c, pageToDraw, paperStyle, paperColor, excluded(), background = backgroundBitmap(), images = liveImages, audioCards = false)
         c.restore()
     }
 
@@ -443,6 +478,27 @@ class InkCanvasView(context: Context) : View(context) {
             for (s in page.strokes) if (s.kind == InkKind.PEN && s.id in sel.strokeIds) renderer.draw(canvas, s)
             for (t in page.texts) if (t.id in sel.textIds) renderer.drawText(canvas, t)
             canvas.restore()
+        }
+
+        // Audio player cards, above the ink like the link chips, with the live playback progress.
+        audioHits = page.audios.map { ab ->
+            val sel = selection
+            val inSel = sel != null && ab.id in sel.audioIds
+            canvas.save()
+            if (inSel) {
+                canvas.translate(selDx, selDy)
+                canvas.scale(selScale, selScale, sel!!.bounds.left, sel!!.bounds.top)
+            }
+            val live = ab.id == playingAudioId
+            AudioCards.draw(
+                canvas, ab,
+                progress = if (live && audioDurMs > 0) audioPosMs.toFloat() / audioDurMs else 0f,
+                playing = live && !audioPaused,
+                positionMs = if (live) audioPosMs else -1,
+                dark = paperColor.dark,
+            )
+            canvas.restore()
+            AudioHit(ab, AudioCards.playRect(ab), AudioCards.trackHitRect(ab))
         }
 
         linkRects = page.links.map { l ->
@@ -582,12 +638,41 @@ class InkCanvasView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // A tap that began on an audio card's play button or progress bar: act on the lift.
+        if (audioGesture && e.actionMasked != MotionEvent.ACTION_DOWN) {
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                audioGesture = false
+                val hit = audioDownHit
+                if (hit != null && hypot(e.x - audioDownX, e.y - audioDownY) < 14 * density && e.eventTime - audioDownTime < 900) {
+                    if (audioDownOnTrack) hit.track?.let { seekAudio(hit.box, AudioCards.fractionAt(it, toPageX(e.x))) }
+                    else toggleAudio(hit.box)
+                }
+                audioDownHit = null
+                invalidate()
+            } else if (e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                audioGesture = false
+                audioDownHit = null
+            }
+            return true
+        }
         if (linkGesture && e.actionMasked != MotionEvent.ACTION_DOWN) {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) linkGesture = false
             return true
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // An audio card's play button and progress bar take the tap; the rest of the
+                // card belongs to the tool (or to moving the card while it is selected).
+                val ax = toPageX(e.x); val ay = toPageY(e.y)
+                val ahit = audioHits.firstOrNull { RectF(it.box.x, it.box.y, it.box.x + it.box.w, it.box.y + it.box.h).contains(ax, ay) }
+                if (ahit != null && (ahit.play.contains(ax, ay) || ahit.track?.contains(ax, ay) == true)) {
+                    audioGesture = true
+                    audioDownHit = ahit
+                    audioDownOnTrack = !ahit.play.contains(ax, ay)
+                    audioDownX = e.x; audioDownY = e.y; audioDownTime = e.eventTime
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 val hit = linkRects.firstOrNull { it.first.contains(toPageX(e.x), toPageY(e.y)) }?.second
                 if (hit != null) { linkGesture = true; listener?.onLinkTap(hit); return true }
                 linkGesture = false
@@ -965,6 +1050,97 @@ class InkCanvasView(context: Context) : View(context) {
     }
 
     // ------------------------------------------------------------------------------------
+    // Audio players
+    // ------------------------------------------------------------------------------------
+
+    private fun audioFile(box: com.advnotes.app.model.AudioBox) =
+        com.advnotes.app.AdvNotesApp.instance.repo.assetFile(notebookId, box.asset)
+
+    /** Starts or pauses the card [box]; starting a different one stops the current playback. */
+    private fun toggleAudio(box: com.advnotes.app.model.AudioBox) {
+        if (playingAudioId == box.id) {
+            val p = player
+            if (p == null) { stopAudio(); return }
+            if (audioPaused) { runCatching { p.start() }; audioPaused = false; startAudioTick() }
+            else { runCatching { p.pause() }; audioPaused = true; handler.removeCallbacks(audioTick) }
+            invalidate()
+            return
+        }
+        val p = ensurePlayer(box) ?: return
+        runCatching { p.start() }
+        startAudioTick()
+        invalidate()
+    }
+
+    /** Seeks the card [box] to [fraction] of its length and plays from there. */
+    private fun seekAudio(box: com.advnotes.app.model.AudioBox, fraction: Float) {
+        val p = ensurePlayer(box) ?: return
+        val dur = if (audioDurMs > 0) audioDurMs else box.durationMs
+        if (dur > 0) {
+            val pos = (dur * fraction.coerceIn(0f, 1f)).toLong()
+            runCatching { p.seekTo(pos.toInt()) }
+            audioPosMs = pos
+        }
+        audioPaused = false
+        runCatching { p.start() }
+        startAudioTick()
+        invalidate()
+    }
+
+    /** The prepared player for [box], loading it from the notebook's asset folder if needed. */
+    private fun ensurePlayer(box: com.advnotes.app.model.AudioBox): android.media.MediaPlayer? {
+        if (playingAudioId == box.id) return player
+        stopAudio()
+        val f = audioFile(box)
+        if (!f.exists()) {
+            android.widget.Toast.makeText(context, com.advnotes.app.i18n.tr("This recording's file is missing"), android.widget.Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val p = android.media.MediaPlayer()
+        val ok = runCatching {
+            p.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+            p.setDataSource(f.path)
+            p.prepare()
+        }.isSuccess
+        if (!ok) {
+            runCatching { p.release() }
+            android.widget.Toast.makeText(context, com.advnotes.app.i18n.tr("Cannot play this recording"), android.widget.Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val id = box.id
+        p.setOnCompletionListener { handler.post { if (playingAudioId == id) stopAudio() } }
+        p.setOnErrorListener { _, _, _ -> handler.post { stopAudio() }; true }
+        audioDurMs = if (p.duration > 0) p.duration.toLong() else box.durationMs
+        player = p
+        playingAudioId = id
+        audioPosMs = 0
+        audioPaused = false
+        return p
+    }
+
+    private fun startAudioTick() {
+        handler.removeCallbacks(audioTick)
+        handler.postDelayed(audioTick, 250)
+    }
+
+    /** Stops playback and releases the player. */
+    private fun stopAudio() {
+        handler.removeCallbacks(audioTick)
+        player?.let { runCatching { it.release() } }
+        player = null
+        playingAudioId = null
+        audioPaused = false
+        audioPosMs = 0
+        audioDurMs = 0
+        invalidate()
+    }
+
+    // ------------------------------------------------------------------------------------
     // Selection
     // ------------------------------------------------------------------------------------
 
@@ -976,7 +1152,9 @@ class InkCanvasView(context: Context) : View(context) {
             val px = lassoPts[0]; val py = lassoPts[1]
             val text = page.texts.lastOrNull { t -> px >= t.x && px <= t.x + t.width && py >= t.y && py <= t.y + renderer.textHeight(t) }
             val image = if (text == null) page.images.lastOrNull { im -> px >= im.x && px <= im.x + im.w && py >= im.y && py <= im.y + im.h } else null
-            if (text != null || image != null) setSelection(emptySet(), setOfNotNull(text?.id), setOfNotNull(image?.id))
+            val audio = if (text == null && image == null) page.audios.lastOrNull { ab -> px >= ab.x && px <= ab.x + ab.w && py >= ab.y && py <= ab.y + ab.h } else null
+            if (text != null || image != null || audio != null)
+                setSelection(emptySet(), setOfNotNull(text?.id), setOfNotNull(image?.id), setOfNotNull(audio?.id))
             return
         }
         if (lassoPts.size < 6) return
@@ -990,7 +1168,8 @@ class InkCanvasView(context: Context) : View(context) {
                 Geometry.pointInPolygon(t.x + t.width / 2, t.y + line / 2, poly)
         }
         val images = page.images.filter { im -> Geometry.pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, poly) }
-        if (strokes.isEmpty() && texts.isEmpty() && images.isEmpty()) {
+        val audios = page.audios.filter { ab -> Geometry.pointInPolygon(ab.x + ab.w / 2, ab.y + ab.h / 2, poly) }
+        if (strokes.isEmpty() && texts.isEmpty() && images.isEmpty() && audios.isEmpty()) {
             // On an imported page, circling printed content selects that region (for Solve / To text).
             if (page.background != null) {
                 var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
@@ -1005,10 +1184,10 @@ class InkCanvasView(context: Context) : View(context) {
             }
             return
         }
-        setSelection(strokes.map { it.id }.toSet(), texts.map { it.id }.toSet(), images.map { it.id }.toSet())
+        setSelection(strokes.map { it.id }.toSet(), texts.map { it.id }.toSet(), images.map { it.id }.toSet(), audios.map { it.id }.toSet())
     }
 
-    private fun setSelection(strokeIds: Set<String>, textIds: Set<String>, imageIds: Set<String> = emptySet()) {
+    private fun setSelection(strokeIds: Set<String>, textIds: Set<String>, imageIds: Set<String> = emptySet(), audioIds: Set<String> = emptySet()) {
         val b = RectF()
         var first = true
         val tmp = RectF()
@@ -1023,9 +1202,13 @@ class InkCanvasView(context: Context) : View(context) {
             tmp.set(im.x, im.y, im.x + im.w, im.y + im.h)
             if (first) { b.set(tmp); first = false } else b.union(tmp)
         }
+        for (ab in page.audios) if (ab.id in audioIds) {
+            tmp.set(ab.x, ab.y, ab.x + ab.w, ab.y + ab.h)
+            if (first) { b.set(tmp); first = false } else b.union(tmp)
+        }
         if (first) { clearSelection(); return }
         b.inset(-6f, -6f)
-        selection = Selection(strokeIds, textIds, b, imageIds)
+        selection = Selection(strokeIds, textIds, b, imageIds, audioIds)
         selDx = 0f; selDy = 0f; selScale = 1f
         layerDirty = true
         notifySelection()
@@ -1051,9 +1234,12 @@ class InkCanvasView(context: Context) : View(context) {
         val images = page.images.map { im ->
             if (im.id in sel.imageIds) im.copy(x = ox + (im.x - ox) * sc + dx, y = oy + (im.y - oy) * sc + dy, w = im.w * sc, h = im.h * sc) else im
         }
+        val audios = page.audios.map { ab ->
+            if (ab.id in sel.audioIds) ab.copy(x = ox + (ab.x - ox) * sc + dx, y = oy + (ab.y - oy) * sc + dy, w = ab.w * sc, h = ab.h * sc) else ab
+        }
         selDx = 0f; selDy = 0f; selScale = 1f
-        commit(page.copy(strokes = strokes, texts = texts, images = images))
-        setSelection(sel.strokeIds, sel.textIds, sel.imageIds)
+        commit(page.copy(strokes = strokes, texts = texts, images = images, audios = audios))
+        setSelection(sel.strokeIds, sel.textIds, sel.imageIds, sel.audioIds)
     }
 
     fun hasSelection() = selection != null
@@ -1071,7 +1257,7 @@ class InkCanvasView(context: Context) : View(context) {
         val sel = selection ?: return
         selection = null
         commit(page.copy(strokes = page.strokes.filter { it.id !in sel.strokeIds }, texts = page.texts.filter { it.id !in sel.textIds },
-            images = page.images.filter { it.id !in sel.imageIds }))
+            images = page.images.filter { it.id !in sel.imageIds }, audios = page.audios.filter { it.id !in sel.audioIds }))
         listener?.onSelectionChanged(null)
     }
 
@@ -1081,6 +1267,7 @@ class InkCanvasView(context: Context) : View(context) {
         return com.advnotes.app.editor.Clip(
             page.strokes.filter { it.id in sel.strokeIds }, page.texts.filter { it.id in sel.textIds },
             page.images.filter { it.id in sel.imageIds }, notebookId, page.id,
+            page.audios.filter { it.id in sel.audioIds },
         ).takeIf { !it.isEmpty }
     }
 
@@ -1093,8 +1280,9 @@ class InkCanvasView(context: Context) : View(context) {
         val ns = page.strokes.filter { it.id in sel.strokeIds }.map { it.translated(off, off).copy(id = newId()) }
         val nt = page.texts.filter { it.id in sel.textIds }.map { it.translated(off, off).copy(id = newId()) }
         val ni = page.images.filter { it.id in sel.imageIds }.map { it.translated(off, off).copy(id = newId()) }
-        commit(page.copy(strokes = page.strokes + ns, texts = page.texts + nt, images = page.images + ni))
-        setSelection(ns.map { it.id }.toSet(), nt.map { it.id }.toSet(), ni.map { it.id }.toSet())
+        val na = page.audios.filter { it.id in sel.audioIds }.map { it.translated(off, off).copy(id = newId()) }
+        commit(page.copy(strokes = page.strokes + ns, texts = page.texts + nt, images = page.images + ni, audios = page.audios + na))
+        setSelection(ns.map { it.id }.toSet(), nt.map { it.id }.toSet(), ni.map { it.id }.toSet(), na.map { it.id }.toSet())
     }
 
     fun recolorSelection(color: Int) {
@@ -1129,7 +1317,7 @@ class InkCanvasView(context: Context) : View(context) {
         // on top of the imported page background if there is one.
         val excluded = if (sel.ids.isEmpty()) emptySet() else
             page.strokes.filter { it.id !in sel.strokeIds }.map { it.id }.toSet() + page.texts.filter { it.id !in sel.textIds }.map { it.id } +
-                page.images.filter { it.id !in sel.imageIds }.map { it.id }
+                page.images.filter { it.id !in sel.imageIds }.map { it.id } + page.audios.filter { it.id !in sel.audioIds }.map { it.id }
         val bg = page.background?.let { Backgrounds.renderNow(notebookId, it) }
         renderer.drawPage(c, page, paperStyle, paperColor, excluded, drawPaper = false, background = bg, images = nowImages)
         return bmp
@@ -1188,12 +1376,24 @@ class InkCanvasView(context: Context) : View(context) {
     private fun notifySelection() {
         val sel = selection ?: return
         val r = selViewRect(sel)
-        listener?.onSelectionChanged(SelectionInfo(r.left, r.top, r.right, r.bottom, sel.strokeIds.size + sel.textIds.size + sel.imageIds.size))
+        listener?.onSelectionChanged(SelectionInfo(r.left, r.top, r.right, r.bottom, sel.strokeIds.size + sel.textIds.size + sel.imageIds.size + sel.audioIds.size))
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // Leaving the app pauses playback; the card keeps its position.
+        if (visibility != VISIBLE && playingAudioId != null && !audioPaused) {
+            runCatching { player?.pause() }
+            audioPaused = true
+            handler.removeCallbacks(audioTick)
+            invalidate()
+        }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         handler.removeCallbacks(holdRunnable)
+        stopAudio()
     }
 
     companion object {

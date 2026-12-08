@@ -81,7 +81,7 @@ suspend fun startDatedPage(ctx: Context, notebookId: String, subject: String): B
     val nb = app.repo.load(notebookId) ?: return false
     val title = titleBox(datedTitle(subject))
     val last = nb.pages.lastOrNull()
-    val empty = last != null && last.strokes.isEmpty() && last.texts.isEmpty() && last.images.isEmpty() && last.background == null
+    val empty = last != null && last.strokes.isEmpty() && last.texts.isEmpty() && last.images.isEmpty() && last.audios.isEmpty() && last.background == null
     val page: Page
     val pages = if (empty) { page = last!!.copy(texts = listOf(title)); nb.pages.dropLast(1) + page }
     else if (nb.lockPages) return false

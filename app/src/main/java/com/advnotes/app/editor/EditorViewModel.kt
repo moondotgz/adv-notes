@@ -123,9 +123,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun paste(clip: Clip, pageId: String, dx: Float, dy: Float): Set<String> {
         val nb = _ui.value.notebook ?: return emptySet()
-        if (clip.notebookId != nb.id && clip.images.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            for (im in clip.images) {
-                val from = a.repo.assetFile(clip.notebookId, im.asset); val to = a.repo.assetFile(nb.id, im.asset)
+        if (clip.notebookId != nb.id && (clip.images.isNotEmpty() || clip.audios.isNotEmpty())) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (asset in clip.images.map { it.asset } + clip.audios.map { it.asset }) {
+                val from = a.repo.assetFile(clip.notebookId, asset); val to = a.repo.assetFile(nb.id, asset)
                 if (from.exists() && !to.exists()) { to.parentFile?.mkdirs(); from.copyTo(to) }
             }
         }
@@ -133,18 +133,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val ns = clip.strokes.map { it.translated(dx, dy).copy(id = com.advnotes.app.model.newId()) }
         val nt = clip.texts.map { it.translated(dx, dy).copy(id = com.advnotes.app.model.newId()) }
         val ni = clip.images.map { it.translated(dx, dy).copy(id = com.advnotes.app.model.newId()) }
+        val na = clip.audios.map { it.translated(dx, dy).copy(id = com.advnotes.app.model.newId()) }
         // A taller selection than the page (pasting into a short page) makes the page grow to fit.
-        val bottom = (ns.flatMap { s -> (0 until s.count).map { s.y(it) } } + nt.map { it.y + 40f } + ni.map { it.y + it.h }).maxOrNull() ?: 0f
-        commit(page.copy(strokes = page.strokes + ns, texts = page.texts + nt, images = page.images + ni,
+        val bottom = (ns.flatMap { s -> (0 until s.count).map { s.y(it) } } + nt.map { it.y + 40f } + ni.map { it.y + it.h } + na.map { it.y + it.h }).maxOrNull() ?: 0f
+        commit(page.copy(strokes = page.strokes + ns, texts = page.texts + nt, images = page.images + ni, audios = page.audios + na,
             height = if (bottom + 20f > page.height && page.background == null) bottom + 20f else page.height))
-        return (ns.map { it.id } + nt.map { it.id } + ni.map { it.id }).toSet()
+        return (ns.map { it.id } + nt.map { it.id } + ni.map { it.id } + na.map { it.id }).toSet()
     }
 
     /** Removes the items of [clip] from the page they came from (the "cut" half of moving them). */
     fun removeClip(clip: Clip) {
         val page = _ui.value.notebook?.pages?.firstOrNull { it.id == clip.pageId } ?: return
-        val ids = (clip.strokes.map { it.id } + clip.texts.map { it.id } + clip.images.map { it.id }).toSet()
-        commit(page.copy(strokes = page.strokes.filter { it.id !in ids }, texts = page.texts.filter { it.id !in ids }, images = page.images.filter { it.id !in ids }))
+        val ids = (clip.strokes.map { it.id } + clip.texts.map { it.id } + clip.images.map { it.id } + clip.audios.map { it.id }).toSet()
+        commit(page.copy(strokes = page.strokes.filter { it.id !in ids }, texts = page.texts.filter { it.id !in ids },
+            images = page.images.filter { it.id !in ids }, audios = page.audios.filter { it.id !in ids }))
     }
 
     /** Replaces a picture on the current page (e.g. after cropping). */
@@ -332,6 +334,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (currentPage?.id == pageId) commit(cur.copy(images = cur.images + im))
             onPlaced(im.id)
         }
+    }
+
+    /**
+     * Places a recorded (or imported) audio clip on the current page as a player card, centred in
+     * [view] (the visible part of the page, in page units). The file [asset] already lives in the
+     * notebook's asset folder. [onPlaced] gets the card's id so the canvas can select it.
+     */
+    fun insertAudio(asset: String, title: String, durationMs: Long, view: android.graphics.RectF, onPlaced: (String?) -> Unit) {
+        val pageId = currentPage?.id ?: return onPlaced(null)
+        val w = (view.width() * 0.55f).coerceIn(280f, 560f)
+        val h = w * 0.2f
+        val ab = com.advnotes.app.model.AudioBox(
+            asset = asset, title = title, durationMs = durationMs, recordedAt = System.currentTimeMillis(),
+            x = view.centerX() - w / 2, y = view.centerY() - h / 2, w = w, h = h,
+        )
+        val cur = _ui.value.notebook?.pages?.firstOrNull { it.id == pageId } ?: return onPlaced(null)
+        if (currentPage?.id == pageId) commit(cur.copy(audios = cur.audios + ab))
+        onPlaced(ab.id)
     }
 
     /** Decodes an image the right way up, with its longer side at most [maxSide] pixels. */

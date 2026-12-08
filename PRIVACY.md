@@ -2,17 +2,19 @@
 
 Adv Notes is an open-source note-taking app. This page describes what data the app handles. The developer runs no servers for the app and receives none of your data.
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-08_
 
 ## Your notes
 
-Notebooks, pages, handwriting, imported PDFs and images are stored on your device, in the app's private storage. Nothing leaves your device unless you turn on one of the features below.
+Notebooks, pages, handwriting, imported PDFs, images and audio recordings are stored on your device, in the app's private storage. Nothing leaves your device unless you turn on one of the features below.
+
+Recording a class uses the microphone only while you record (it carries on with the screen off or another app open, with a notification showing); the audio is written to your device's private storage and is never sent anywhere by the app itself.
 
 ## Google Drive sync (optional)
 
 If you connect Google Drive, the app asks for the `https://www.googleapis.com/auth/drive.file` scope. This lets the app see and change **only the files it created itself**, in an "Adv Notes" folder in your Drive. It cannot read your other Drive files.
 
-- Your notebooks and their imported PDFs and images are uploaded to, and downloaded from, that folder.
+- Your notebooks, their imported PDFs, images and audio recordings are uploaded to, and downloaded from, that folder.
 - The access token and your Google account email are kept on your device. The email is shown in settings so you can see which account is connected.
 - Data goes directly between your device and Google. It does not pass through any server run by the developer.
 - You can disconnect at any time in the app's settings, which revokes the app's access. You can also remove access at https://myaccount.google.com/permissions and delete the folder from Drive.
