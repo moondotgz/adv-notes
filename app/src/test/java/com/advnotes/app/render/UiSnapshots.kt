@@ -680,8 +680,8 @@ class UiSnapshots {
         snap("99_audio_selected")
     }
 
-    /** While recording, a swipe down must not hide the sheet (it holds the only Stop button). */
-    @Test fun recordingSheetStaysOpen() {
+    /** While recording, the sheet can be hidden to keep taking notes; the floating chip reopens it. */
+    @Test fun recordingKeepsRunningWhenSheetHidden() {
         val app = AdvNotesApp.instance
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         runBlocking { app.repo.save(Notebook(title = "Rec", pages = listOf(com.advnotes.app.model.Page()))) }
@@ -695,12 +695,12 @@ class UiSnapshots {
         assert(com.advnotes.app.editor.ClassRecorder.recording)
         assertEquals(com.advnotes.app.editor.RecordingService::class.java.name,
             org.robolectric.Shadows.shadowOf(app).nextStartedService.component!!.className)
-        rule.onNodeWithText("Recording").performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 150f)) }; up() }
-        rule.mainClock.advanceTimeBy(1000)
-        // Swiping the sheet away hides it but keeps recording; the chip brings it back.
+        rule.onNodeWithText("Keep recording and take notes").performClick()
+        rule.mainClock.advanceTimeBy(2000)
         assert(com.advnotes.app.editor.ClassRecorder.recording)
-        rule.onNodeWithText("Recording ·", substring = true).performClick()
-        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithText("Stop and place on page").assertDoesNotExist()
+        rule.onNodeWithText("Recording ·", substring = true).assertIsDisplayed().performClick()
+        rule.mainClock.advanceTimeBy(2000)
         rule.onNodeWithText("Stop and place on page").assertIsDisplayed()
         rule.onNodeWithText("Discard").performClick()
         rule.mainClock.autoAdvance = true
