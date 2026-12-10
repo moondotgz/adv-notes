@@ -700,7 +700,8 @@ class UiSnapshots {
         assert(com.advnotes.app.editor.ClassRecorder.recording)
         rule.onNodeWithText("Stop and place on page").assertDoesNotExist()
         rule.onNodeWithText("Recording ·", substring = true).assertIsDisplayed().performClick()
-        rule.mainClock.advanceTimeBy(2000)
+        // The sheet is a new window: let the main looper lay it out, then run its slide-in.
+        repeat(20) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(100) }
         rule.onNodeWithText("Stop and place on page").assertIsDisplayed()
         rule.onNodeWithText("Discard").performClick()
         rule.mainClock.autoAdvance = true

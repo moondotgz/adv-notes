@@ -234,9 +234,20 @@ fun RecordingChip(onClick: () -> Unit) {
         label = "pulse", initialValue = 1f, targetValue = 0.25f,
         animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
     )
-    androidx.compose.material3.ExtendedFloatingActionButton(
+    androidx.compose.material3.Surface(
         onClick = onClick,
-        icon = { Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFE03131).copy(alpha = pulse))) },
-        text = { Text(tr("Recording") + " · " + AudioCards.fmt(elapsed)) },
-    )
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.height(56.dp).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFE03131).copy(alpha = pulse)))
+            Text(tr("Recording") + " · " + AudioCards.fmt(elapsed), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
