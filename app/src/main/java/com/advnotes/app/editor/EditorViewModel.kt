@@ -341,8 +341,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      * [view] (the visible part of the page, in page units). The file [asset] already lives in the
      * notebook's asset folder. [onPlaced] gets the card's id so the canvas can select it.
      */
-    fun insertAudio(asset: String, title: String, durationMs: Long, view: android.graphics.RectF, onPlaced: (String?) -> Unit) {
-        val pageId = currentPage?.id ?: return onPlaced(null)
+    /** Places an audio card on page [onPage] (the current page when null or no longer there). */
+    fun insertAudio(asset: String, title: String, durationMs: Long, view: android.graphics.RectF, onPage: String? = null, onPlaced: (String?) -> Unit) {
+        val pageId = onPage?.takeIf { id -> _ui.value.notebook?.pages?.any { it.id == id } == true }
+            ?: currentPage?.id ?: return onPlaced(null)
         val w = (view.width() * 0.55f).coerceIn(280f, 560f)
         val h = w * 0.2f
         val ab = com.advnotes.app.model.AudioBox(
@@ -350,8 +352,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             x = view.centerX() - w / 2, y = view.centerY() - h / 2, w = w, h = h,
         )
         val cur = _ui.value.notebook?.pages?.firstOrNull { it.id == pageId } ?: return onPlaced(null)
-        if (currentPage?.id == pageId) commit(cur.copy(audios = cur.audios + ab))
-        onPlaced(ab.id)
+        commit(cur.copy(audios = cur.audios + ab))
+        onPlaced(if (currentPage?.id == pageId) ab.id else null)
     }
 
     /** Decodes an image the right way up, with its longer side at most [maxSide] pixels. */
