@@ -224,8 +224,8 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     var linkAt by remember { mutableStateOf<RectF?>(null) }
     val canvases = remember { arrayOfNulls<InkCanvasView>(2) }
     var moving by remember { mutableStateOf<Clip?>(null) }
-    // Reopened at once if this notebook is still being recorded (the screen was rebuilt).
-    var audioSheet by remember { mutableStateOf(ClassRecorder.notebookId == notebookId) }
+    // While a recording runs the sheet can be hidden; a floating chip reopens it.
+    var audioSheet by remember { mutableStateOf(false) }
     /** Pastes [clip] onto page [index]; same place when it comes from another page, nudged when pasted on its own page. */
     fun pasteOnto(clip: Clip, index: Int) {
         val book = vm.ui.value.notebook ?: return
@@ -440,6 +440,9 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                     }
                 },
             )
+        },
+        floatingActionButton = {
+            if (ClassRecorder.recording && !audioSheet) RecordingChip(onClick = { audioSheet = true })
         },
     ) { pad ->
         val dock = runCatching { Dock.valueOf(settings.toolbarDock) }.getOrDefault(Dock.TOP)
@@ -831,12 +834,13 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
     if (audioSheet && nb != null) {
         RecordingSheet(
             notebookId = nb.id,
+            pageId = page?.id,
             defaultTitle = remember { java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) },
             onDismiss = { audioSheet = false },
             onReady = { res ->
                 audioSheet = false
                 val v = canvas
-                if (v != null) vm.insertAudio(res.asset, res.title, res.durationMs, v.visiblePageRect()) { id ->
+                if (v != null) vm.insertAudio(res.asset, res.title, res.durationMs, v.visiblePageRect(), res.pageId) { id ->
                     if (id != null) canvas?.pendingSelectAudio = id
                 }
             },

@@ -33,8 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,7 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the audio sheet hands back: the asset's file name, the card's title and the clip's length. */
-data class AudioAsset(val asset: String, val title: String, val durationMs: Long)
+data class AudioAsset(val asset: String, val title: String, val durationMs: Long, val pageId: String? = null)
 
 /**
  * The "record a class" sheet from the toolbar's microphone button: starts a microphone recording
@@ -73,6 +71,7 @@ data class AudioAsset(val asset: String, val title: String, val durationMs: Long
 @Composable
 fun RecordingSheet(
     notebookId: String,
+    pageId: String?,
     defaultTitle: String,
     onDismiss: () -> Unit,
     onReady: (AudioAsset) -> Unit,
@@ -81,17 +80,16 @@ fun RecordingSheet(
     val scope = rememberCoroutineScope()
     var recording by remember { mutableStateOf(ClassRecorder.recording) }
     var elapsed by remember { mutableStateOf(0L) }
-    var title by remember { mutableStateOf(defaultTitle) }
+    var title by remember { mutableStateOf(ClassRecorder.title.ifBlank { defaultTitle }) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    // While recording, the sheet holds the only Stop button, so it must not be swiped away.
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !ClassRecorder.recording },
-    )
+    // Hiding the sheet while recording keeps the recording going; the editor shows a
+    // "recording" chip that reopens it, so you can keep writing (and change pages) meanwhile.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun startRecording() {
-        if (!ClassRecorder.start(ctx, notebookId)) { error = tr("Couldn't start the recording"); return }
+        ClassRecorder.title = title
+        if (!ClassRecorder.start(ctx, notebookId, pageId)) { error = tr("Couldn't start the recording"); return }
         elapsed = 0
         error = null; recording = true
     }
@@ -121,6 +119,7 @@ fun RecordingSheet(
         scope.launch {
             // A recording started in another notebook is moved into this one.
             val from = ClassRecorder.notebookId
+            val startPage = if (from == notebookId) ClassRecorder.pageId else null
             val f = withContext(Dispatchers.IO) {
                 ClassRecorder.stop(ctx)?.let { src ->
                     if (from == notebookId) src else {
@@ -134,9 +133,10 @@ fun RecordingSheet(
             }
             recording = false
             busy = false
+            ClassRecorder.title = ""
             if (f == null) { error = tr("The recording came out empty"); return@launch }
             val dur = withContext(Dispatchers.IO) { probeDuration(f) }
-            onReady(AudioAsset(f.name, title.trim().ifBlank { defaultTitle }, if (dur > 0) dur else fell))
+            onReady(AudioAsset(f.name, title.trim().ifBlank { defaultTitle }, if (dur > 0) dur else fell, startPage))
         }
     }
 
@@ -145,9 +145,8 @@ fun RecordingSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!recording && !busy) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !recording),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp).navigationBarsPadding().padding(bottom = 16.dp),
@@ -192,13 +191,16 @@ fun RecordingSheet(
                     Text(tr("Recording"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedTextField(
-                    title, { title = it }, label = { Text(tr("Title")) }, singleLine = true,
+                    title, { title = it; ClassRecorder.title = it }, label = { Text(tr("Title")) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(onClick = { stopRecording() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text(tr("Stop and place on page"))
                 }
-                TextButton(onClick = { ClassRecorder.cancel(ctx); recording = false; onDismiss() }, enabled = !busy) {
+                OutlinedButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("Keep recording and take notes"))
+                }
+                TextButton(onClick = { ClassRecorder.cancel(ctx); ClassRecorder.title = ""; recording = false; onDismiss() }, enabled = !busy) {
                     Text(tr("Discard"))
                 }
             }
@@ -218,4 +220,34 @@ private fun displayName(ctx: android.content.Context, uri: android.net.Uri): Str
         }
     }
     return name.substringBeforeLast('.').ifBlank { "Audio" }
+}
+
+/** Floating "● 12:34" chip shown while a recording runs with its sheet hidden; tap to reopen it. */
+@Composable
+fun RecordingChip(onClick: () -> Unit) {
+    var elapsed by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) { elapsed = SystemClock.elapsedRealtime() - ClassRecorder.startedAt; delay(500) }
+    }
+    val transition = rememberInfiniteTransition(label = "chip")
+    val pulse by transition.animateFloat(
+        label = "pulse", initialValue = 1f, targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+    )
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.height(56.dp).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFE03131).copy(alpha = pulse)))
+            Text(tr("Recording") + " · " + AudioCards.fmt(elapsed), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }

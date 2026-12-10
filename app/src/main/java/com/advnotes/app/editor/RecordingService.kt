@@ -12,6 +12,9 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.advnotes.app.R
 import com.advnotes.app.i18n.tr
 import com.advnotes.app.model.newId
@@ -25,22 +28,28 @@ import java.io.File
 object ClassRecorder {
     private var recorder: AudioRecorder? = null
 
-    /** The notebook whose asset folder is being recorded into, or null when idle. */
-    var notebookId: String? = null
+    /** The notebook whose asset folder is being recorded into, or null when idle (observable by Compose). */
+    var notebookId: String? by mutableStateOf<String?>(null)
         private set
+    /** The page the recording was started on: its card is placed there when it stops. */
+    var pageId: String? = null
+        private set
+    /** The card's title, kept here so it survives hiding the sheet while recording. */
+    var title: String = ""
     /** [SystemClock.elapsedRealtime] at the start. */
     var startedAt = 0L
         private set
-    val recording: Boolean get() = recorder != null
+    val recording: Boolean get() = notebookId != null
 
-    fun start(context: Context, notebookId: String): Boolean {
+    fun start(context: Context, notebookId: String, pageId: String? = null): Boolean {
         if (recording) return false
         val app = context.applicationContext
         val r = AudioRecorder(app)
         if (r.start(notebookId, "rec-" + newId() + ".m4a") == null) return false
         recorder = r
-        this.notebookId = notebookId
+        this.pageId = pageId
         startedAt = SystemClock.elapsedRealtime()
+        this.notebookId = notebookId
         // Without the service Android silences the microphone once the app leaves the screen.
         val ok = runCatching { ContextCompat.startForegroundService(app, Intent(app, RecordingService::class.java)) }.isSuccess
         if (!ok) cancel(app)
@@ -63,6 +72,7 @@ object ClassRecorder {
     private fun finish(context: Context) {
         recorder = null
         notebookId = null
+        pageId = null
         context.stopService(Intent(context, RecordingService::class.java))
     }
 }
