@@ -87,7 +87,8 @@ object AiClients {
                     .header("anthropic-version", if (p == ProviderType.ANTHROPIC) AnthropicClient.VERSION else AnthropicClient.COMPAT_VERSION)
                     .apply { if (p == ProviderType.CUSTOM_ANTHROPIC && key.isNotBlank()) header("Authorization", "Bearer $key") }
             }
-            ProviderType.CHATGPT -> return ChatGptCodexClient.KNOWN_MODELS.map { ModelInfo(it, it, vision = true) }
+            ProviderType.CHATGPT -> return ChatGptCodexClient.listModels(com.advnotes.app.AdvNotesApp.instance.chatGpt)
+                .also { ModelCache.put(p, s, it) }
             ProviderType.CLAUDE_CODE -> return ClaudeCodeClient.KNOWN_MODELS.map { ModelInfo(it, it, vision = true) }
             ProviderType.LOCAL -> return emptyList()
         }.build()
@@ -452,8 +453,50 @@ class AnthropicClient(
  */
 class ChatGptCodexClient(private val auth: ChatGptAuth, private val model: String) : AiClient {
     companion object {
-        val KNOWN_MODELS = listOf("gpt-5", "gpt-5-codex", "gpt-5.1", "gpt-5.1-codex")
+        /** Fallback when the model list can't be fetched (the Codex CLI's bundled catalog). */
+        val KNOWN_MODELS = listOf(
+            "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol",
+            "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+        )
+        const val DEFAULT_MODEL = "gpt-5.5"
+        /** Models the Codex backend no longer serves; a saved choice of one falls back to [DEFAULT_MODEL]. */
+        private val RETIRED = setOf("gpt-5", "gpt-5-codex", "gpt-5.1", "gpt-5.1-codex", "gpt-5-codex-mini", "gpt-5.1-codex-mini", "gpt-5.1-codex-max")
         private const val URL = "https://chatgpt.com/backend-api/codex/responses"
+        private const val MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
+        /** Sent as client_version: the backend only lists models this Codex CLI version supports. */
+        private const val CLIENT_VERSION = "0.177.1"
+
+        fun effectiveModel(model: String): String = model.trim().takeUnless { it.isBlank() || it in RETIRED } ?: DEFAULT_MODEL
+
+        /**
+         * The models this ChatGPT account can use, from the same catalog endpoint the Codex CLI reads
+         * (visible ones only, in the backend's order). Falls back to [KNOWN_MODELS] when signed out
+         * or the request fails.
+         */
+        suspend fun listModels(auth: ChatGptAuth): List<ModelInfo> {
+            val fallback = KNOWN_MODELS.map { ModelInfo(it, it, vision = true) }
+            val token = runCatching { auth.validAccessToken() }.getOrNull() ?: return fallback
+            return runCatching {
+                val rb = Request.Builder().url("$MODELS_URL?client_version=$CLIENT_VERSION")
+                    .header("Authorization", "Bearer $token")
+                    .header("originator", "codex_cli_rs")
+                auth.accountId()?.let { rb.header("chatgpt-account-id", it) }
+                Http.client.newCall(rb.build()).await().use { r ->
+                    val body = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) throw AiException(errorMessage(r.code, body))
+                    val arr = Http.json.parseToJsonElement(body).jsonObject["models"]?.jsonArray ?: JsonArray(emptyList())
+                    arr.mapNotNull { it.obj() }
+                        .filter { (it["visibility"].str() ?: "list") == "list" }
+                        .sortedBy { it["priority"].str()?.toIntOrNull() ?: Int.MAX_VALUE }
+                        .mapNotNull { o ->
+                            val id = o["slug"].str() ?: return@mapNotNull null
+                            val mods = o["input_modalities"]?.let { m -> runCatching { m.jsonArray.mapNotNull { x -> x.str() } }.getOrNull() }
+                            ModelInfo(id, o["display_name"].str()?.ifBlank { null } ?: id, vision = mods?.contains("image") ?: true)
+                        }
+                }
+            }.onFailure { DevLog.add("ai", "codex models: ${it.message}") }
+                .getOrNull()?.takeIf { it.isNotEmpty() } ?: fallback
+        }
     }
 
     override suspend fun complete(req: VisionRequest, onText: (String) -> Unit): String {
@@ -475,7 +518,7 @@ class ChatGptCodexClient(private val auth: ChatGptAuth, private val model: Strin
         while (true) {
             val offer = req.tools.isNotEmpty() && round < MAX_TOOL_ROUNDS
             val body = buildJsonObject {
-                put("model", model.ifBlank { "gpt-5" })
+                put("model", effectiveModel(model))
                 put("instructions", req.system)
                 put("stream", true)
                 put("store", false)
@@ -497,7 +540,7 @@ class ChatGptCodexClient(private val auth: ChatGptAuth, private val model: Strin
 
             data class Call(val callId: String, val name: String, val args: String)
             val calls = ArrayList<Call>()
-            DevLog.add("ai", "→ ${model.ifBlank { "gpt-5" }} (round ${round + 1}${if (offer) ", ${req.tools.size} tools" else ""})")
+            DevLog.add("ai", "→ ${effectiveModel(model)} (round ${round + 1}${if (offer) ", ${req.tools.size} tools" else ""})")
             streamSse(rb.build()) { _, data ->
                 val o = runCatching { Http.json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
                 when (o["type"].str()) {
