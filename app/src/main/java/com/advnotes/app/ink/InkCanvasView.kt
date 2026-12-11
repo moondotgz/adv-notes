@@ -122,6 +122,7 @@ class InkCanvasView(context: Context) : View(context) {
         set(value) {
             if (value === field) return
             val switched = field.id != value.id
+            val old = field
             field = value
             // A page coming from outside (undo/redo, page switch) invalidates the selection box.
             if (!committing) clearSelection()
@@ -140,9 +141,38 @@ class InkCanvasView(context: Context) : View(context) {
             pendingSelectAudio?.let { id ->
                 if (value.audios.any { it.id == id }) { pendingSelectAudio = null; post { setSelection(emptySet(), emptySet(), emptySet(), setOf(id)) } }
             }
-            layerDirty = true
+            // Writing only appends pen strokes: draw just those onto the cached layer instead of
+            // re-rendering the whole page (pictures, PDF background and all) after every stroke.
+            val added = if (!switched && !layerDirty && layer != null) appendedPenStrokes(old, value) else null
+            if (added != null) pendingStrokes += added else { pendingStrokes.clear(); layerDirty = true }
             invalidate()
         }
+    /** Strokes drawn onto the layer at the next frame without a full re-render. */
+    private val pendingStrokes = ArrayList<com.advnotes.app.model.Stroke>()
+
+    /**
+     * The pen strokes [now] adds at the end of [before] when nothing else changed, or null when the
+     * layer must be fully re-rendered (other edits, highlighter that goes under the ink, or a stroke
+     * crossing a text box, which is drawn above the ink).
+     */
+    private fun appendedPenStrokes(before: Page, now: Page): List<com.advnotes.app.model.Stroke>? {
+        if (now.strokes.size <= before.strokes.size) return null
+        if (now.texts !== before.texts || now.images !== before.images || now.audios !== before.audios ||
+            now.links !== before.links || now.background != before.background || now.paper != before.paper ||
+            now.height != before.height) return null
+        for (i in before.strokes.indices) if (now.strokes[i] !== before.strokes[i]) return null
+        val added = now.strokes.subList(before.strokes.size, now.strokes.size)
+        if (added.any { it.kind != InkKind.PEN }) return null
+        val r = RectF()
+        for (st in added) {
+            Geometry.bounds(st, r)
+            for (t in now.texts) {
+                val lines = t.text.count { it == '\n' } + 1
+                if (r.right >= t.x && r.left <= t.x + t.width && r.bottom >= t.y - t.size && r.top <= t.y + t.size * 1.6f * (lines + 1)) return null
+            }
+        }
+        return added.toList()
+    }
     var paperStyle: PaperStyle = PaperStyle.PLAIN
         set(value) { if (field != value) { field = value; layerDirty = true; invalidate() } }
     var paperColor: PaperColor = PaperColor.WHITE
@@ -167,6 +197,41 @@ class InkCanvasView(context: Context) : View(context) {
     /** Placed pictures, loaded in the background; the page redraws when one is ready. */
     private val liveImages: (com.advnotes.app.model.ImageBox) -> Bitmap? = { im ->
         Backgrounds.get(notebookId, com.advnotes.app.model.PageBackground(im.asset)) { layerDirty = true; invalidate() }
+    }
+    /**
+     * Pictures for the cached layer, which is drawn in software after every stroke: a 2000 px photo
+     * scaled down with filtering there costs tens of ms per stroke and made writing on a picture
+     * choppy. So the layer gets a copy pre-scaled to the current zoom, made once per zoom level.
+     */
+    private val scaledImages = HashMap<String, Bitmap>()
+    private val layerImages: (com.advnotes.app.model.ImageBox) -> Bitmap? = { im ->
+        val full = liveImages(im)
+        if (full == null) null else {
+            val c = im.crop
+            val fw = if (c != null && c.size == 4 && c[2] > c[0]) c[2] - c[0] else 1f
+            val fh = if (c != null && c.size == 4 && c[3] > c[1]) c[3] - c[1] else 1f
+            val tw = kotlin.math.ceil(im.w * scale / fw).toInt().coerceAtLeast(1)
+            val th = kotlin.math.ceil(im.h * scale / fh).toInt().coerceAtLeast(1)
+            if (tw >= full.width || th >= full.height) full else {
+                val key = im.id + "/" + im.asset
+                val have = scaledImages[key]
+                if (have != null && have.width == tw && have.height == th) have
+                else runCatching { Bitmap.createScaledBitmap(full, tw, th, true) }.getOrNull()
+                    ?.also { scaledImages[key] = it } ?: full
+            }
+        }
+    }
+    private var scaledBg: Bitmap? = null
+    private var scaledBgSrc: Bitmap? = null
+    /** The page background (an imported PDF page or picture) pre-scaled for the layer, like [layerImages]. */
+    private fun layerBackground(): Bitmap? {
+        val full = backgroundBitmap() ?: return null
+        val tw = kotlin.math.ceil(PAGE_WIDTH * scale).toInt().coerceAtLeast(1)
+        val th = kotlin.math.ceil(page.height * scale).toInt().coerceAtLeast(1)
+        if (tw >= full.width || th >= full.height) return full
+        scaledBg?.let { if (scaledBgSrc === full && it.width == tw && it.height == th) return it }
+        return runCatching { Bitmap.createScaledBitmap(full, tw, th, true) }.getOrNull()
+            ?.also { scaledBg = it; scaledBgSrc = full } ?: full
     }
     private val nowImages: (com.advnotes.app.model.ImageBox) -> Bitmap? = { im ->
         Backgrounds.renderNow(notebookId, com.advnotes.app.model.PageBackground(im.asset))
@@ -379,7 +444,7 @@ class InkCanvasView(context: Context) : View(context) {
         clampViewport(); afterViewportChange()
     }
 
-    private fun drawScene(c: Canvas, pageToDraw: Page) {
+    private fun drawScene(c: Canvas, pageToDraw: Page, forLayer: Boolean = false) {
         c.drawColor(deskColor)
         c.save()
         c.translate(tx, ty)
@@ -388,7 +453,7 @@ class InkCanvasView(context: Context) : View(context) {
         c.drawRect(sh, sh * 2, PAGE_WIDTH + sh, page.height + sh * 2, shadowPaint)
         c.clipRect(0f, 0f, PAGE_WIDTH, page.height)
         // Audio cards are not baked into the layer: they are drawn live every frame (progress).
-        renderer.drawPage(c, pageToDraw, paperStyle, paperColor, excluded(), background = backgroundBitmap(), images = liveImages, audioCards = false)
+        renderer.drawPage(c, pageToDraw, paperStyle, paperColor, excluded(), background = if (forLayer) layerBackground() else backgroundBitmap(), images = if (forLayer) layerImages else liveImages, audioCards = false)
         c.restore()
     }
 
@@ -457,8 +522,16 @@ class InkCanvasView(context: Context) : View(context) {
             drawScene(canvas, shown)
         } else {
             if (layerDirty) {
-                drawScene(Canvas(l), page)
+                if (scaledImages.size > page.images.size) scaledImages.keys.retainAll(page.images.map { it.id }.toSet())
+                drawScene(Canvas(l), page, forLayer = true)
                 layerDirty = false
+                pendingStrokes.clear()
+            } else if (pendingStrokes.isNotEmpty()) {
+                val lc = Canvas(l)
+                lc.translate(tx, ty); lc.scale(scale, scale)
+                lc.clipRect(0f, 0f, PAGE_WIDTH, page.height)
+                for (st in pendingStrokes) renderer.draw(lc, st)
+                pendingStrokes.clear()
             }
             canvas.drawBitmap(l, 0f, 0f, null)
         }
