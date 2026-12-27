@@ -104,10 +104,18 @@ class StrokeRenderer(var pressureCurve: Float = 1f) {
     ) {
         if (drawPaper) PaperRenderer.draw(canvas, page.paper ?: paper, color, page.height)
         if (background != null) {
-            canvas.drawBitmap(
-                background, null,
-                android.graphics.RectF(0f, 0f, com.advnotes.app.model.PAGE_WIDTH, page.height), bmpPaint,
-            )
+            val w = com.advnotes.app.model.PAGE_WIDTH
+            val own = w * background.height / background.width
+            if (page.background?.paper != true || abs(own - page.height) < page.height * 0.01f) {
+                canvas.drawBitmap(background, null, android.graphics.RectF(0f, 0f, w, page.height), bmpPaint)
+            } else {
+                // The user's paper on a page of another shape: repeated down the page rather than stretched.
+                canvas.save()
+                canvas.clipRect(0f, 0f, w, page.height)
+                var y = 0f
+                while (y < page.height) { canvas.drawBitmap(background, null, android.graphics.RectF(0f, y, w, y + own), bmpPaint); y += own }
+                canvas.restore()
+            }
         }
         for (im in page.images) if (im.id !in exclude) drawImage(canvas, im, images(im))
         for (s in page.strokes) if (s.kind == InkKind.HIGHLIGHTER && s.id !in exclude) draw(canvas, s)

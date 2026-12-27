@@ -1,5 +1,19 @@
 package com.advnotes.app.ui
 
+import com.advnotes.app.data.MyPaper
+import com.advnotes.app.ink.Backgrounds
+import com.advnotes.app.model.Page
+import com.advnotes.app.model.newId
+import com.advnotes.app.model.withOwnPaper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.selected
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -282,16 +296,23 @@ fun LibraryScreen(
     }
 
     if (creating) {
-        NotebookDialog(null) { title, paper, color, cover ->
+        NotebookDialog(null) { title, paper, color, cover, custom ->
             creating = false
             if (title != null) scope.launch {
-                val nb = app.repo.save(Notebook(title = title, paper = paper, paperColor = color, cover = cover))
+                val id = newId()
+                val own = custom?.let { p ->
+                    runCatching { app.papers.useIn(id, p) }.getOrNull().also {
+                        if (it == null) android.widget.Toast.makeText(app, tr("Couldn't open that file"), android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                val first = own?.let { (bg, height) -> Page().withOwnPaper(bg, height) } ?: Page()
+                val nb = app.repo.save(Notebook(id = id, title = title, paper = paper, paperColor = color, cover = cover, pages = listOf(first)))
                 onOpen(nb.id)
             }
         }
     }
     editing?.let { s ->
-        NotebookDialog(s) { title, paper, color, cover ->
+        NotebookDialog(s) { title, paper, color, cover, _ ->
             editing = null
             if (title != null) scope.launch {
                 app.repo.load(s.id)?.let { app.repo.save(it.copy(title = title, paper = paper, paperColor = color, cover = cover)) }
@@ -463,20 +484,23 @@ private fun EmptyLibrary(onNew: () -> Unit, onImport: () -> Unit) {
 @Composable
 fun NotebookDialog(
     existing: NotebookSummary?,
-    onDone: (title: String?, PaperStyle, PaperColor, Int) -> Unit,
+    onDone: (title: String?, PaperStyle, PaperColor, Int, MyPaper?) -> Unit,
 ) {
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var paper by remember { mutableStateOf(existing?.paper ?: PaperStyle.NARROW_GRID) }
     var color by remember { mutableStateOf(existing?.paperColor ?: PaperColor.WHITE) }
     var cover by remember { mutableStateOf(existing?.cover ?: COVER_COLORS.random()) }
+    var custom by remember { mutableStateOf<MyPaper?>(null) }
     AlertDialog(
-        onDismissRequest = { onDone(null, paper, color, cover) },
+        onDismissRequest = { onDone(null, paper, color, cover, null) },
         title = { Text(if (existing == null) tr("New notebook") else tr("Edit notebook")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text(tr("Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(tr("Paper"), style = MaterialTheme.typography.labelLarge)
-                PaperPicker(paper) { paper = it }
+                // An existing notebook changes to the user's own paper from inside it, where the pages are.
+                if (existing == null) PaperPicker(paper.takeIf { custom == null }, custom, { custom = it }) { paper = it; custom = null }
+                else PaperPicker(paper) { paper = it }
                 Text(tr("Paper colour"), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PaperColor.entries.forEach { c ->
@@ -490,35 +514,78 @@ fun NotebookDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onDone(title.trim().ifEmpty { "Untitled" }, paper, color, cover) }) {
+            TextButton(onClick = { onDone(title.trim().ifEmpty { "Untitled" }, paper, color, cover, custom) }) {
                 Text(if (existing == null) tr("Create") else tr("Save"))
             }
         },
-        dismissButton = { TextButton(onClick = { onDone(null, paper, color, cover) }) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = { onDone(null, paper, color, cover, null) }) { Text(tr("Cancel")) } },
     )
 }
 
+/**
+ * The built-in styles and, when [onPickCustom] is given, the user's own papers with a button to add one.
+ * [onPickCustom] gets null when the marked paper was removed from the list.
+ */
 @Composable
-fun PaperPicker(selected: PaperStyle, onPick: (PaperStyle) -> Unit) {
+fun PaperPicker(selected: PaperStyle?, custom: MyPaper? = null, onPickCustom: ((MyPaper?) -> Unit)? = null, onPick: (PaperStyle) -> Unit) {
+    val store = AdvNotesApp.instance.papers
+    val mine by store.papers.collectAsState()
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val p = store.add(uri)
+            if (p == null) android.widget.Toast.makeText(ctx, tr("Couldn't open that file"), android.widget.Toast.LENGTH_SHORT).show()
+            else onPickCustom?.invoke(p)
+        }
+    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(PaperStyle.entries) { st ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val border = if (st == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                Box(
-                    Modifier
-                        .size(64.dp, 80.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(border)
-                        .padding(if (st == selected) 3.dp else 1.dp)
-                        .selectable(st == selected, role = Role.RadioButton) { onPick(st) }
-                        .semantics { contentDescription = st.label }
-                ) {
-                    PaperPreview(st, PaperColor.WHITE, Modifier.fillMaxSize(), zoom = 3.2f)
+        if (onPickCustom != null) {
+            item(key = "add") {
+                PaperTile(tr("Add paper"), selected = false, onClick = { add.launch(arrayOf("image/*", "application/pdf")) }) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Add, null)
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(st.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.clearAndSetSemantics {})
+            }
+            items(mine, key = { it.file.name }) { p ->
+                var menu by remember { mutableStateOf(false) }
+                val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.file) {
+                    value = withContext(Dispatchers.IO) { runCatching { Backgrounds.render(p.file, p.pdfPage, 220)?.asImageBitmap() }.getOrNull() }
+                }
+                PaperTile(p.label, selected = p == custom, onClick = { onPickCustom(p) }, onLongClick = { menu = true }) {
+                    thumb?.let { Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(tr("Remove from my papers")) }, onClick = {
+                            menu = false; store.remove(p); if (p == custom) onPickCustom(null)
+                        })
+                    }
+                }
+            }
+        }
+        items(PaperStyle.entries) { st ->
+            PaperTile(st.label, selected = st == selected, onClick = { onPick(st) }) {
+                PaperPreview(st, PaperColor.WHITE, Modifier.fillMaxSize(), zoom = 3.2f)
             }
         }
     }
 }
 
+@Composable
+private fun PaperTile(label: String, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+        val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        Box(
+            Modifier
+                .size(64.dp, 80.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(border)
+                .padding(if (selected) 3.dp else 1.dp)
+                .combinedClickable(role = Role.RadioButton, onLongClickLabel = if (onLongClick != null) tr("More") else null, onLongClick = onLongClick, onClick = onClick)
+                .semantics { contentDescription = label; this.selected = selected }
+        ) { content() }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics {})
+    }
+}

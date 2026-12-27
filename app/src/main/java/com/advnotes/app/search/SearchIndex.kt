@@ -1,5 +1,6 @@
 package com.advnotes.app.search
 
+import com.advnotes.app.model.importedBackground
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -66,13 +67,15 @@ object SearchIndex {
     fun textFor(pageId: String): String? = runCatching { entries()[pageId]?.text }.getOrNull()
 
     /** Pages worth reading with the AI: ink, pictures or an imported page. */
-    fun needsReading(p: Page) = p.strokes.isNotEmpty() || p.images.isNotEmpty() || p.background != null
+    fun needsReading(p: Page) = p.strokes.isNotEmpty() || p.images.isNotEmpty() || p.importedBackground != null
 
     fun fingerprint(p: Page): String {
         var h = 17L
         for (s in p.strokes) h = h * 31 + s.id.hashCode() * 7 + s.count
         for (i in p.images) h = h * 31 + i.id.hashCode() + i.asset.hashCode()
-        h = h * 31 + (p.background?.hashCode() ?: 0)
+        // Spelled out so the value stays what it was before backgrounds had more fields; otherwise every imported
+        // page would be sent to the AI again. The user's own paper has no text worth reading.
+        h = h * 31 + (p.importedBackground?.let { it.asset.hashCode() * 31 + it.pdfPage } ?: 0)
         return java.lang.Long.toString(h, 36)
     }
 

@@ -34,6 +34,7 @@ On a tablet: two pages side by side with a picture placed on the page, tool opti
 
 **Notebooks**
 - Paper styles: Plain, Narrow grid (5 mm), Grid (7 mm), Dotted, **Oxford** (7 mm ruling, header band, red margin), College ruled, Wide ruled, Cornell, Isometric. Paper colours: white, cream, mint and dark. You can set the style per notebook or per page.
+- **Your own paper:** *Paper style… → Add paper* takes a picture or the first page of a PDF. New pages keep it, and it syncs and exports with the notebook.
 - Multiple pages, PDF export / share.
 
 **Class recordings.** The 🎤 button in the toolbar records the lesson with the microphone — or picks an audio file from the device. The clip lands on the page as a player card: tap ▶ to listen, tap the progress bar to seek, and the lasso moves, duplicates, copies or deletes it. Recordings live with the notebook and sync to Drive like imported PDFs and images.

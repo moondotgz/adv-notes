@@ -336,6 +336,39 @@ class UiSnapshots {
         snap("36_top_bar_hidden")
     }
 
+    /** The user's own paper: the picker with an added paper, then the page wearing it. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun ownPaper() {
+        val app = AdvNotesApp.instance
+        val f = File(app.cacheDir, "Sketch paper.png")
+        f.outputStream().use { sampleImage().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        runBlocking {
+            app.repo.save(Notebook(title = "Chemistry", paper = PaperStyle.NARROW_GRID))
+            app.papers.add(android.net.Uri.fromFile(f))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Chemistry").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescriptionCompat("More")
+        click("Paper style…")
+        rule.onNodeWithContentDescriptionCompat("Sketch paper")
+        waitForPictures(); snap("37_own_paper_picker")
+        click("Apply")
+        val nb = app.repo.summaries.value.first { it.title == "Chemistry" }
+        val bg = com.advnotes.app.model.PageBackground(app.papers.papers.value.first().asset, paper = true)
+        // Views only draw when a snapshot is taken here: the first one makes the page ask for its paper. After
+        // that this only waits, since loading the bitmap for the canvas would hide a missing redraw.
+        waitForPictures(); snap("38_own_paper_page")
+        for (i in 0 until 100) {
+            ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS); rule.waitForIdle()
+            if (com.advnotes.app.ink.Backgrounds.isCached(nb.id, bg)) break
+            Thread.sleep(50)
+        }
+        assertTrue("the page never asked for its paper", com.advnotes.app.ink.Backgrounds.isCached(nb.id, bg))
+        waitForPictures(); snap("38_own_paper_page")
+    }
+
     /** Switching the app language: settings and library in Brazilian Portuguese. */
     @Test
     @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")

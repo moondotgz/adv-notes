@@ -1,5 +1,7 @@
 package com.advnotes.app.timetable
 
+import com.advnotes.app.model.importedBackground
+import com.advnotes.app.model.blankPageLike
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -81,11 +83,11 @@ suspend fun startDatedPage(ctx: Context, notebookId: String, subject: String): B
     val nb = app.repo.load(notebookId) ?: return false
     val title = titleBox(datedTitle(subject))
     val last = nb.pages.lastOrNull()
-    val empty = last != null && last.strokes.isEmpty() && last.texts.isEmpty() && last.images.isEmpty() && last.audios.isEmpty() && last.background == null
+    val empty = last != null && last.strokes.isEmpty() && last.texts.isEmpty() && last.images.isEmpty() && last.audios.isEmpty() && last.importedBackground == null
     val page: Page
     val pages = if (empty) { page = last!!.copy(texts = listOf(title)); nb.pages.dropLast(1) + page }
     else if (nb.lockPages) return false
-    else { page = Page(paper = last?.paper, texts = listOf(title)); nb.pages + page }
+    else { page = blankPageLike(last).copy(texts = listOf(title)); nb.pages + page }
     app.repo.save(nb.copy(pages = pages))
     ctx.getSharedPreferences("last_page", Context.MODE_PRIVATE).edit().putString(nb.id, page.id).apply()
     return true

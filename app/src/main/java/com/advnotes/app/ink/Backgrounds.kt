@@ -50,6 +50,9 @@ object Backgrounds {
         return null
     }
 
+    /** True once the bitmap for [bg] is loaded (for tests: doesn't start loading it). */
+    internal fun isCached(notebookId: String, bg: PageBackground) = cache.get(key(notebookId, bg)) != null
+
     // Small renders for the page sidebar: their own cache and thread, so they never delay or evict page renders.
     private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount

@@ -1,5 +1,6 @@
 package com.advnotes.app.tools
 
+import com.advnotes.app.model.importedBackground
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -119,7 +120,7 @@ object PracticeTestTool : NotebookTool {
                                 "notebook" -> nb.pages.takeLast(20)
                                 else -> emptyList()
                             }
-                            pages.filter { it.strokes.isNotEmpty() || it.texts.isNotEmpty() || it.background != null || it.images.isNotEmpty() }
+                            pages.filter { it.strokes.isNotEmpty() || it.texts.isNotEmpty() || it.importedBackground != null || it.images.isNotEmpty() }
                                 .map { PageRender.jpeg(nb, it, 1f) }
                         }
                     }

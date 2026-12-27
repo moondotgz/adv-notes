@@ -26,6 +26,7 @@ class AdvNotesApp : Application(), Configuration.Provider {
     /** Client for the AI provider chosen in Settings (a no-op client while AI is off). */
     fun ai(): com.advnotes.app.ai.AiClient =
         com.advnotes.app.ai.AiClients.forProvider(settings.state.value.provider, settings, chatGpt, claudeCode, local)
+    val papers by lazy { com.advnotes.app.data.MyPapers(this, repo) }
     val importer by lazy { com.advnotes.app.importer.Importer(this, repo) }
 
     override fun onCreate() {

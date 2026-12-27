@@ -1,5 +1,8 @@
 package com.advnotes.app.editor
 
+import com.advnotes.app.model.importedBackground
+import com.advnotes.app.model.blankPageLike
+import com.advnotes.app.model.withOwnPaper
 import com.advnotes.app.ui.apply
 import android.app.Application
 import android.graphics.Bitmap
@@ -137,7 +140,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         // A taller selection than the page (pasting into a short page) makes the page grow to fit.
         val bottom = (ns.flatMap { s -> (0 until s.count).map { s.y(it) } } + nt.map { it.y + 40f } + ni.map { it.y + it.h } + na.map { it.y + it.h }).maxOrNull() ?: 0f
         commit(page.copy(strokes = page.strokes + ns, texts = page.texts + nt, images = page.images + ni, audios = page.audios + na,
-            height = if (bottom + 20f > page.height && page.background == null) bottom + 20f else page.height))
+            height = if (bottom + 20f > page.height && page.importedBackground == null) bottom + 20f else page.height))
         return (ns.map { it.id } + nt.map { it.id } + ni.map { it.id } + na.map { it.id }).toSet()
     }
 
@@ -179,8 +182,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         refreshUndoFlags()
     }
 
-    /** A blank page that keeps the paper of [like] (pages inherit the style of the page next to them). */
-    private fun blankLike(like: Page?) = Page(paper = like?.paper)
+    private fun blankLike(like: Page?) = blankPageLike(like)
 
     fun addPage() = insertPage(before = false)
 
@@ -274,7 +276,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { s ->
             val nb = s.notebook ?: return@update s
             val gone = nb.pages.getOrNull(s.pageIndex)?.id
-            val pages = nb.pages.toMutableList().apply { removeAt(s.pageIndex) }.ifEmpty { listOf(Page()) }
+            val pages = nb.pages.toMutableList().apply { removeAt(s.pageIndex) }.ifEmpty { listOf(blankLike(nb.pages.getOrNull(s.pageIndex))) }
             s.copy(
                 notebook = nb.copy(pages = pages, bookmarks = nb.bookmarks.filter { it.pageId != gone }),
                 pageIndex = s.pageIndex.coerceAtMost(pages.size - 1),
@@ -290,7 +292,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val nb = s.notebook ?: return@update s
             val curId = nb.pages.getOrNull(s.pageIndex)?.id
             val before = nb.pages.take(s.pageIndex).count { it.id in ids }
-            val pages = nb.pages.filter { it.id !in ids }.ifEmpty { listOf(Page()) }
+            val pages = nb.pages.filter { it.id !in ids }.ifEmpty { listOf(blankLike(nb.pages.lastOrNull())) }
             val idx = pages.indexOfFirst { it.id == curId }.takeIf { it >= 0 } ?: (s.pageIndex - before)
             ids.forEach { undo.remove(it); redo.remove(it) }
             s.copy(
@@ -383,13 +385,33 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setPaper(style: PaperStyle, scope: PaperScope) {
         _ui.update { s ->
             val nb = s.notebook ?: return@update s
-            when (scope) {
-                PaperScope.ALL -> s.copy(notebook = nb.copy(paper = style, pages = nb.pages.map { it.copy(paper = null) }))
-                PaperScope.THIS_PAGE -> s.copy(notebook = nb.copy(pages = nb.pages.mapIndexed { i, p -> if (i == s.pageIndex) p.copy(paper = style) else p }))
-                PaperScope.FROM_HERE -> s.copy(notebook = nb.copy(pages = nb.pages.mapIndexed { i, p -> if (i >= s.pageIndex) p.copy(paper = style) else p }))
-            }
+            val base = if (scope == PaperScope.ALL) nb.copy(paper = style) else nb
+            s.copy(notebook = base.copy(pages = nb.pages.mapIndexed { i, p ->
+                if (inScope(scope, i, s.pageIndex)) p.withOwnPaper(null).copy(paper = style.takeIf { scope != PaperScope.ALL }) else p
+            }))
         }
         scheduleSave()
+    }
+
+    /** Applies one of the user's own papers, with the same scopes as [setPaper]. */
+    fun setPaper(paper: com.advnotes.app.data.MyPaper, scope: PaperScope, onError: () -> Unit = {}) {
+        val nb = _ui.value.notebook ?: return
+        val at = _ui.value.pageIndex
+        viewModelScope.launch {
+            val (bg, height) = try { a.papers.useIn(nb.id, paper) } catch (e: java.io.IOException) { onError(); return@launch }
+            val ids = nb.pages.filterIndexed { i, _ -> inScope(scope, i, at) }.map { it.id }.toSet()
+            _ui.update { s ->
+                val cur = s.notebook?.takeIf { it.id == nb.id } ?: return@update s
+                s.copy(notebook = cur.copy(pages = cur.pages.map { if (it.id in ids) it.withOwnPaper(bg, height) else it }))
+            }
+            scheduleSave()
+        }
+    }
+
+    private fun inScope(scope: PaperScope, page: Int, current: Int) = when (scope) {
+        PaperScope.ALL -> true
+        PaperScope.THIS_PAGE -> page == current
+        PaperScope.FROM_HERE -> page >= current
     }
 
     // ---- bookmark groups (page sidebar) -------------------------------------------------------

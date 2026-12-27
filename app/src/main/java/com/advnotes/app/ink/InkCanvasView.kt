@@ -227,7 +227,9 @@ class InkCanvasView(context: Context) : View(context) {
     private fun layerBackground(): Bitmap? {
         val full = backgroundBitmap() ?: return null
         val tw = kotlin.math.ceil(PAGE_WIDTH * scale).toInt().coerceAtLeast(1)
-        val th = kotlin.math.ceil(page.height * scale).toInt().coerceAtLeast(1)
+        // The user's own paper keeps its shape; the renderer repeats it if the page is longer.
+        val h = if (page.background?.paper == true) PAGE_WIDTH * full.height / full.width else page.height
+        val th = kotlin.math.ceil(h * scale).toInt().coerceAtLeast(1)
         if (tw >= full.width || th >= full.height) return full
         scaledBg?.let { if (scaledBgSrc === full && it.width == tw && it.height == th) return it }
         return runCatching { Bitmap.createScaledBitmap(full, tw, th, true) }.getOrNull()
@@ -1272,7 +1274,7 @@ class InkCanvasView(context: Context) : View(context) {
         val audios = page.audios.filter { ab -> Geometry.pointInPolygon(ab.x + ab.w / 2, ab.y + ab.h / 2, poly) }
         if (strokes.isEmpty() && texts.isEmpty() && images.isEmpty() && audios.isEmpty()) {
             // On an imported page, circling printed content selects that region (for Solve / To text).
-            if (page.background != null) {
+            if (page.background?.paper == false) {
                 var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
                 for (i in poly.indices step 2) {
                     l = min(l, poly[i]); r = max(r, poly[i]); t = min(t, poly[i + 1]); b = max(b, poly[i + 1])

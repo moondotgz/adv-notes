@@ -737,13 +737,16 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
 
     if (showPaper && nb != null) {
         var scopeSel by remember { mutableStateOf(EditorViewModel.PaperScope.ALL) }
-        var style by remember { mutableStateOf(page?.paper ?: nb.paper) }
+        val own = page?.background?.takeIf { it.paper }
+        var custom by remember { mutableStateOf(com.advnotes.app.AdvNotesApp.instance.papers.find(own)) }
+        // Nothing is marked when the page has a paper that isn't in this device's list, and Apply then leaves it alone.
+        var style by remember { mutableStateOf(if (own != null) null else page?.paper ?: nb.paper) }
         AlertDialog(
             onDismissRequest = { showPaper = false },
             title = { Text(tr("Paper style")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PaperPicker(style) { style = it }
+                    PaperPicker(style, custom, { custom = it; if (it != null) style = null }) { style = it; custom = null }
                     listOf(
                         EditorViewModel.PaperScope.ALL to tr("All pages"),
                         EditorViewModel.PaperScope.THIS_PAGE to tr("This page only"),
@@ -755,7 +758,11 @@ fun EditorScreen(notebookId: String, onBack: () -> Unit, onSettings: () -> Unit,
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.setPaper(style, scopeSel); showPaper = false }) { Text(tr("Apply")) } },
+            confirmButton = { TextButton(onClick = {
+                custom?.let { p -> vm.setPaper(p, scopeSel) { Toast.makeText(ctx, tr("Couldn't open that file"), Toast.LENGTH_SHORT).show() } }
+                    ?: style?.let { vm.setPaper(it, scopeSel) }
+                showPaper = false
+            }) { Text(tr("Apply")) } },
             dismissButton = { TextButton(onClick = { showPaper = false }) { Text(tr("Cancel")) } },
         )
     }

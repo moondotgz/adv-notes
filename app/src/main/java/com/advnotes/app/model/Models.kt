@@ -117,10 +117,11 @@ data class TextBox(
 
 /**
  * An imported page image: [asset] is a file in the notebook's asset folder. For a PDF asset
- * [pdfPage] is the 0-based page index; for an image it is -1.
+ * [pdfPage] is the 0-based page index; for an image it is -1. [paper] marks the user's own paper: the page
+ * itself is blank, and pages added next to it get the same paper.
  */
 @Serializable
-data class PageBackground(val asset: String, val pdfPage: Int = -1)
+data class PageBackground(val asset: String, val pdfPage: Int = -1, val paper: Boolean = false)
 
 /** A picture placed on the page; [asset] is a file in the notebook's asset folder. Coordinates in page units. */
 @Serializable
@@ -187,6 +188,27 @@ data class Page(
     /** Links to other pages, shown as small 🔗 chips; tapping one opens the page. */
     val links: List<PageLink> = emptyList(),
 )
+
+/** The imported page (PDF or picture) this page shows; the user's own paper doesn't count. */
+val Page.importedBackground: PageBackground? get() = background?.takeIf { !it.paper }
+
+/** Nothing written or placed on the page, whatever its paper. */
+val Page.isBlank: Boolean
+    get() = strokes.isEmpty() && texts.isEmpty() && images.isEmpty() && audios.isEmpty() && links.isEmpty() && importedBackground == null
+
+/**
+ * Puts the user's own paper [bg] on the page, or takes it off (null). Imported pages keep their look. Only a
+ * blank page changes its height to [height], so nothing already written ends up off the page.
+ */
+fun Page.withOwnPaper(bg: PageBackground?, height: Float = PAGE_HEIGHT): Page =
+    if (importedBackground != null || background == bg) this
+    else copy(background = bg, height = if (isBlank) height else this.height)
+
+/** A blank page with the paper of [like] (pages inherit the style of the page next to them). */
+fun blankPageLike(like: Page?): Page {
+    val own = like?.background?.takeIf { it.paper } ?: return Page(paper = like?.paper)
+    return Page(paper = like.paper, background = own, height = like.height)
+}
 
 /** A link from a spot on a page (chip at x, y in page units) to [pageId] in [notebookId]. */
 @Serializable
